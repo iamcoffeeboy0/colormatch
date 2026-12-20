@@ -76,11 +76,19 @@ input { background: var(--panel); border: 2px solid var(--line); border-radius: 
 .overlay { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--wall) 88%, transparent); font-size: 9rem; font-weight: 800; }
 #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--go); color: var(--wall); padding: 10px 18px; border-radius: 999px; font-weight: 600; }
 @media (max-width: 460px) { .paints { gap: 4px; } .paint .name { font-size: .75rem; } }
+#dbg { max-width: 640px; margin: 0 auto 40px; padding: 0 16px; }
+#dbg summary { cursor: pointer; font-weight: 800; padding: 8px 0; }
+#dbg .bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+#dbg .bar button { padding: 4px 12px; font-size: .8rem; border-width: 1.5px; }
+#dbg-log { background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 8px; max-height: 50vh; overflow: auto; font: .72rem/1.45 ui-monospace, Menlo, Consolas, monospace; }
+#dbg-log div { white-space: pre-wrap; overflow-wrap: anywhere; border-bottom: 1px dotted var(--line); padding: 2px 0; user-select: text; -webkit-user-select: text; }
+.l-error { color: #c62828; font-weight: 700; } .l-warn { color: #a15c00; } .l-ok { color: #1b7a34; } .l-debug { color: var(--ink-soft); }
+@media (prefers-color-scheme: dark) { .l-error { color: #ff7b7b; } .l-warn { color: #ffb454; } .l-ok { color: #5ad17a; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>Colormatch <span class="vs">1 vs 1</span>v2</h1>
+  <h1>Colormatch <span class="vs">1 vs 1</span></h1>
 
   <section id="screen-home">
     <p class="lead">Los dos veis el mismo color. Gana quien lo iguale mejor mezclando pintura.</p>
@@ -129,7 +137,199 @@ input { background: var(--panel); border: 2px solid var(--line); border-radius: 
     <button onclick="document.getElementById('btn-leave').click()">Salir de la sala</button>
   </section>
 </main>
+<section id="dbg"><details open><summary>🛠 Depuración (fase de pruebas)</summary>
+  <div class="bar"><button id="dbg-copy">Copiar log</button><button id="dbg-clear">Limpiar</button><button id="dbg-test">Probar red (STUN/TURN)</button></div>
+  <div id="dbg-log" role="log"></div>
+</details></section>
 <div id="toast" role="status" hidden></div>
+<script>
+/* ===== DEPURACIÓN: debe cargarse ANTES que PeerJS para poder interceptar WebRTC/WebSocket/fetch ===== */
+(() => {
+  const t0 = performance.now();
+  const lines = [];
+  const fmt = (a) => {
+    if (a instanceof Error) return a.name + ': ' + a.message + (a.stack ? '\n' + a.stack.split('\n').slice(0, 4).join('\n') : '');
+    if (typeof a === 'string') return a;
+    try { return JSON.stringify(a, (k, v) => (v instanceof Error ? String(v) : v)); } catch { return String(a); }
+  };
+  window.dbg = (level, ...args) => {
+    const line = `[${((performance.now() - t0) / 1000).toFixed(1)}s] ` + args.map(fmt).join(' ');
+    lines.push(line); if (lines.length > 800) lines.shift();
+    const b = document.getElementById('dbg-log'); if (!b) return;
+    const d = document.createElement('div'); d.className = 'l-' + level; d.textContent = line; b.append(d);
+    while (b.childElementCount > 600) b.firstChild.remove();
+    b.scrollTop = b.scrollHeight;
+  };
+
+  // Todo lo que salga por console (incluido PeerJS con debug:3)
+  for (const [m, l] of [['log', 'debug'], ['info', 'debug'], ['debug', 'debug'], ['warn', 'warn'], ['error', 'error']]) {
+    const o = console[m].bind(console);
+    console[m] = (...a) => { o(...a); try { dbg(l, 'console.' + m + ':', ...a); } catch {} };
+  }
+
+  // Errores JS, fallos de carga de scripts y promesas rechazadas
+  window.addEventListener('error', (e) => {
+    if (e.target && e.target !== window) dbg('error', 'Fallo al cargar recurso <' + e.target.tagName.toLowerCase() + '>:', e.target.src || e.target.href, '(CDN caído, bloqueado por adblock/red)');
+    else dbg('error', 'Excepción JS:', e.message, '@', (e.filename || '').split('/').pop() + ':' + e.lineno + ':' + e.colno, e.error && e.error.stack ? '\n' + e.error.stack.split('\n').slice(0, 4).join('\n') : '');
+  }, true);
+  window.addEventListener('unhandledrejection', (e) => dbg('error', 'Promesa rechazada:', e.reason));
+  window.addEventListener('online', () => dbg('ok', 'Red: online'));
+  window.addEventListener('offline', () => dbg('error', 'Red: OFFLINE'));
+  window.addEventListener('load', () => dbg(typeof Peer === 'undefined' ? 'error' : 'ok', 'PeerJS', typeof Peer === 'undefined' ? 'NO cargado (CDN bloqueado, adblock o sin red)' : 'cargado'));
+
+  const nc = navigator.connection;
+  dbg('info', 'Entorno:', location.href, '| https:', isSecureContext, '| online:', navigator.onLine,
+    '| red:', nc ? `${nc.effectiveType} ${nc.type || ''} rtt=${nc.rtt}ms down=${nc.downlink}Mbps` : 'n/d',
+    '| WebRTC:', !!window.RTCPeerConnection, '| UA:', navigator.userAgent);
+
+  // fetch (PeerJS lo usa para pedir un ID al servidor)
+  const nf = window.fetch;
+  if (nf) window.fetch = async (...a) => {
+    const u = String((a[0] && a[0].url) || a[0]); const s = performance.now();
+    try { const r = await nf(...a); dbg(r.ok ? 'debug' : 'error', 'fetch', u, '→', r.status, r.statusText, Math.round(performance.now() - s) + 'ms'); return r; }
+    catch (e) { dbg('error', 'fetch', u, 'FALLÓ:', e, '(sin conexión, bloqueado por red/CORS/adblock o servidor caído)'); throw e; }
+  };
+
+  // WebSocket (señalización con 0.peerjs.com)
+  const WSCODES = { 1000: 'cierre normal', 1001: 'el servidor se va', 1006: 'cierre anormal (red/firewall/proxy cortó, servidor caído o rechazó)', 1008: 'violación de política', 1011: 'error interno del servidor', 1015: 'fallo TLS' };
+  const NativeWS = window.WebSocket;
+  if (NativeWS) {
+    const WS = function (url, protocols) {
+      const ws = protocols ? new NativeWS(url, protocols) : new NativeWS(url);
+      const u = String(url).replace(/(key|token)=[^&]+/g, '$1=…');
+      dbg('info', 'WebSocket → conectando', u);
+      ws.addEventListener('open', () => dbg('ok', 'WebSocket abierto', u.split('?')[0]));
+      ws.addEventListener('error', () => dbg('error', 'WebSocket ERROR', u.split('?')[0], '(no se pudo establecer; red/firewall/servidor caído)'));
+      ws.addEventListener('close', (e) => dbg(e.code === 1000 ? 'info' : 'warn', 'WebSocket cerrado: código', e.code, WSCODES[e.code] || '', e.reason || '', 'wasClean=' + e.wasClean));
+      return ws;
+    };
+    WS.prototype = NativeWS.prototype;
+    ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].forEach((k) => (WS[k] = NativeWS[k]));
+    window.WebSocket = WS;
+  }
+
+  // RTCPeerConnection: estados ICE, tipos de candidatos, errores de TURN, ruta final
+  const NativePC = window.RTCPeerConnection;
+  window.__NativePC = NativePC;
+  let pcN = 0;
+  async function pair(pc, P) {
+    try {
+      const st = await pc.getStats(); const by = {}; let sel;
+      st.forEach((r) => (by[r.id] = r));
+      st.forEach((r) => { if (r.type === 'transport' && r.selectedCandidatePairId) sel = by[r.selectedCandidatePairId]; });
+      if (!sel) st.forEach((r) => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') sel = r; });
+      if (!sel) return dbg('warn', P, 'No se pudo determinar la ruta elegida');
+      const l = by[sel.localCandidateId], rm = by[sel.remoteCandidateId];
+      const relay = (l && l.candidateType === 'relay') || (rm && rm.candidateType === 'relay');
+      dbg('ok', P, 'RUTA ELEGIDA: local', l && l.candidateType, (l && l.protocol) || '', '↔ remoto', rm && rm.candidateType, (rm && rm.protocol) || '', relay ? '(vía TURN)' : '(directa)');
+    } catch (e) { dbg('warn', P, 'getStats falló:', e); }
+  }
+  if (NativePC) {
+    const W = function (cfg, c) {
+      const pc = new NativePC(cfg, c); const P = 'PC#' + (++pcN);
+      const cnt = { host: 0, srflx: 0, relay: 0, prflx: 0 };
+      let reported = false;
+      dbg('info', P, 'creada | iceServers:', ((cfg && cfg.iceServers) || []).length, '| policy:', (cfg && cfg.iceTransportPolicy) || 'all');
+      pc.addEventListener('icecandidate', (e) => {
+        if (!e.candidate) {
+          const msg = cnt.relay ? '' : cnt.srflx ? '← SIN relay: el TURN no responde o rechazó las credenciales' : '← SIN srflx ni relay: UDP saliente bloqueado o STUN/TURN inalcanzables (red muy restrictiva)';
+          return dbg(cnt.relay ? 'ok' : 'warn', P, 'Recopilación ICE terminada. Candidatos:', cnt, msg);
+        }
+        const m = /typ (\w+)/.exec(e.candidate.candidate); const typ = m ? m[1] : 'otro';
+        cnt[typ] = (cnt[typ] || 0) + 1;
+        dbg('debug', P, 'candidato', typ, e.candidate.protocol || '', e.candidate.port || '');
+      });
+      pc.addEventListener('icecandidateerror', (e) => dbg('error', P, 'icecandidateerror código', e.errorCode, e.errorText || '', '| url:', e.url || '', '(701=no se alcanza el servidor, 401/403=credenciales TURN rechazadas, 300-699=error del servidor)'));
+      pc.addEventListener('icegatheringstatechange', () => dbg('debug', P, 'iceGatheringState →', pc.iceGatheringState));
+      pc.addEventListener('signalingstatechange', () => dbg('debug', P, 'signalingState →', pc.signalingState));
+      pc.addEventListener('iceconnectionstatechange', () => {
+        const s = pc.iceConnectionState;
+        dbg(s === 'failed' ? 'error' : s === 'disconnected' ? 'warn' : s === 'connected' || s === 'completed' ? 'ok' : 'info', P, 'iceConnectionState →', s,
+          s === 'failed' ? '(no hay ruta entre los dos: NAT estricto / falta TURN que funcione)' : s === 'disconnected' ? '(se perdió la conectividad, puede recuperarse)' : '');
+        if ((s === 'connected' || s === 'completed') && !reported) { reported = true; pair(pc, P); }
+      });
+      pc.addEventListener('connectionstatechange', () => {
+        const s = pc.connectionState;
+        dbg(s === 'failed' ? 'error' : s === 'connected' ? 'ok' : 'info', P, 'connectionState →', s, s === 'failed' ? '(fallo de DTLS/ICE)' : '');
+      });
+      pc.addEventListener('datachannel', (e) => dbg('info', P, 'datachannel recibido:', e.channel.label));
+      return pc;
+    };
+    W.prototype = NativePC.prototype;
+    for (const k of Object.getOwnPropertyNames(NativePC)) if (!(k in W)) { try { W[k] = NativePC[k]; } catch {} }
+    window.RTCPeerConnection = W;
+  } else dbg('error', 'Este navegador NO soporta WebRTC (RTCPeerConnection no existe)');
+
+  // Errores de PeerJS explicados
+  const PEER_ERR = {
+    'browser-incompatible': 'El navegador no soporta WebRTC.',
+    'disconnected': 'El peer ya fue desconectado/destruido; no puede abrir más conexiones.',
+    'invalid-id': 'El ID tiene caracteres no válidos.',
+    'invalid-key': 'Clave de API inválida (servidor propio).',
+    'network': 'No se alcanza el servidor de señalización (0.peerjs.com): sin internet, firewall, adblock o servidor caído.',
+    'peer-unavailable': 'No existe ningún peer con ese código: el anfitrión no creó la sala, cerró la pestaña, o el código está mal.',
+    'ssl-unavailable': 'El servidor no soporta SSL.',
+    'server-error': 'Error del servidor de señalización (no responde o está caído).',
+    'socket-error': 'Error en el WebSocket con el servidor de señalización.',
+    'socket-closed': 'El WebSocket con el servidor se cerró inesperadamente.',
+    'unavailable-id': 'Ese ID ya está en uso (código de sala repetido).',
+    'webrtc': 'Error interno de WebRTC (negociación SDP/ICE fallida).',
+  };
+  window.dbgConn = (c, label) => {
+    const P = 'Conn[' + label + ']';
+    c.on('open', () => dbg('ok', P, 'canal de datos ABIERTO'));
+    c.on('close', () => dbg('warn', P, 'canal cerrado'));
+    c.on('error', (e) => dbg('error', P, 'ERROR', e.type || '', e.message || e, '→', PEER_ERR[e.type] || ''));
+    c.on('iceStateChanged', (s) => dbg('info', P, 'ICE state:', s));
+    c.on('data', (m) => dbg('debug', P, '← datos', m && m.type));
+  };
+  window.dbgPeer = (peer, role) => {
+    const P = 'Peer[' + role + ']';
+    peer.on('open', (id) => dbg('ok', P, 'abierto en el servidor de señalización, id =', id));
+    peer.on('error', (e) => dbg('error', P, 'ERROR', e.type, '|', e.message, '→', PEER_ERR[e.type] || '(tipo desconocido)'));
+    peer.on('disconnected', () => dbg('warn', P, 'desconectado del servidor de señalización'));
+    peer.on('close', () => dbg('warn', P, 'cerrado (destroy)'));
+    peer.on('connection', (c) => { dbg('info', P, 'conexión entrante de', c.peer); dbgConn(c, 'invitado'); });
+  };
+
+  // Prueba de red: STUN y cada URL de TURN por separado (solo relay)
+  function gather(servers, policy, ms = 8000) {
+    return new Promise((res) => {
+      const cnt = { host: 0, srflx: 0, relay: 0 }, errs = []; let fin = false, tm;
+      const pc = new NativePC({ iceServers: servers, iceTransportPolicy: policy });
+      const done = () => { if (fin) return; fin = true; clearTimeout(tm); try { pc.close(); } catch {} res({ cnt, errs }); };
+      pc.onicecandidate = (e) => { if (!e.candidate) return done(); const m = /typ (\w+)/.exec(e.candidate.candidate); if (m) cnt[m[1]] = (cnt[m[1]] || 0) + 1; };
+      pc.onicecandidateerror = (e) => errs.push(`${e.errorCode} ${e.errorText || ''} ${e.url || ''}`.trim());
+      tm = setTimeout(done, ms);
+      pc.createDataChannel('t');
+      pc.createOffer().then((o) => pc.setLocalDescription(o)).catch((e) => { errs.push(String(e)); done(); });
+    });
+  }
+  document.getElementById('dbg-test').onclick = async (ev) => {
+    const btn = ev.currentTarget; btn.disabled = true;
+    try {
+      if (!NativePC) return dbg('error', 'PRUEBA: sin WebRTC');
+      dbg('info', '── PRUEBA DE RED (tarda ~8 s) ──');
+      const servers = PEER_OPTS.config.iceServers;
+      const [stun, ...turns] = servers;
+      const r = await gather([stun], 'all');
+      dbg(r.cnt.srflx ? 'ok' : 'error', 'STUN:', r.cnt, r.errs.join(' | '), r.cnt.srflx ? '→ salida UDP/STUN OK' : '→ SIN srflx: STUN bloqueado');
+      const jobs = [];
+      turns.forEach((s) => [].concat(s.urls).forEach((u) => jobs.push(gather([{ urls: u, username: s.username, credential: s.credential }], 'relay').then((x) => ({ u, x })))));
+      const out = await Promise.all(jobs); let ok = 0;
+      out.forEach(({ u, x }) => { if (x.cnt.relay) ok++; dbg(x.cnt.relay ? 'ok' : 'error', 'TURN', u, '→', x.cnt.relay ? 'OK (relay obtenido)' : 'FALLA', x.errs.join(' | ')); });
+      try { await fetch('https://0.peerjs.com/peerjs/id', { cache: 'no-store' }); } catch {}
+      dbg(ok ? 'ok' : 'error', '── RESULTADO: ' + ok + '/' + out.length + ' TURN funcionan' + (ok ? '' : ' → sin TURN, desde datos móviles NO conectará; usa un TURN propio') + ' ──');
+    } catch (e) { dbg('error', 'PRUEBA falló:', e); }
+    finally { btn.disabled = false; }
+  };
+  document.getElementById('dbg-clear').onclick = () => { document.getElementById('dbg-log').replaceChildren(); lines.length = 0; };
+  document.getElementById('dbg-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(lines.join('\n')); dbg('ok', 'Log copiado al portapapeles'); }
+    catch (e) { dbg('warn', 'No se pudo copiar automáticamente; mantén pulsado el log para seleccionarlo.', e); }
+  };
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 // ---- Mezcla de pintura y puntuación ----
@@ -225,7 +425,7 @@ const PREFIX = 'colormatch-1v1-';
 // Servidores STUN/TURN. Con datos móviles (NAT estricto) hace falta TURN para que la conexión funcione.
 // Si tienes tu propio TURN (Metered, Cloudflare...), añádelo al principio de la lista.
 const PEER_OPTS = {
-  debug: 1,
+  debug: 3,
   config: {
     iceCandidatePoolSize: 4,
     iceServers: [
@@ -248,7 +448,7 @@ resetAmounts();
 
 function toast(text) {
   const t = $('toast');
-  t.textContent = text; t.hidden = false;
+  t.textContent = text; t.hidden = false; dbg('warn', 'Aviso en pantalla:', text);
   clearTimeout(toast.id);
   toast.id = setTimeout(() => (t.hidden = true), 4000);
 }
@@ -357,7 +557,8 @@ const randomCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWX
 
 function act(m) { // lo que hace este jugador: lo procesa el anfitrión (o yo mismo, si lo soy)
   if (isHost) hostReceive(0, m);
-  else if (conn && conn.open) conn.send(m);
+  else if (conn && conn.open) { dbg('debug', '→ mensaje', m.type); conn.send(m); }
+  else dbg('warn', '→ mensaje', m.type, 'NO enviado: canal no abierto');
 }
 
 function backHome() {
@@ -378,6 +579,7 @@ function createRoom(tries = 0) {
   isHost = true; roomCode = randomCode();
   $('btn-create').disabled = true; $('btn-join').disabled = true;
   peer = new Peer(PREFIX + roomCode, PEER_OPTS);
+  dbgPeer(peer, 'anfitrión'); dbg('info', 'Creando sala', roomCode, '(id ' + PREFIX + roomCode + ')');
   peer.on('open', () => {
     G.players[0] = newPlayer(myName() || 'Jugador 1');
     handle({ type: 'welcome', slot: 0 });
@@ -395,10 +597,12 @@ function joinRoom(code) {
   if (typeof Peer === 'undefined') return fail('No se pudo cargar la librería de conexión. Comprueba tu internet.');
   isHost = false; roomCode = code;
   $('btn-create').disabled = true; $('btn-join').disabled = true;
-  const t = setTimeout(() => fail('No se pudo conectar. Comprueba el código, que tu pareja tenga la sala abierta, o prueba con otra red (wifi).'), 30000);
+  const t = setTimeout(() => { dbg('error', 'TIMEOUT 30 s sin abrir el canal de datos (mira arriba los estados ICE / errores)'); fail('No se pudo conectar. Comprueba el código, que tu pareja tenga la sala abierta, o prueba con otra red (wifi).'); }, 30000);
   peer = new Peer(undefined, PEER_OPTS);
+  dbgPeer(peer, 'invitado'); dbg('info', 'Uniéndose a la sala', code);
   peer.on('open', () => {
     conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+    dbgConn(conn, '→anfitrión'); dbg('info', 'Conectando con', PREFIX + code);
     conn.on('open', () => { clearTimeout(t); conn.send({ type: 'hello', name: myName() }); });
     conn.on('data', handle);
     conn.on('close', () => { clearTimeout(t); if (!closing) { toast('La sala se ha cerrado.'); backHome(); } });
@@ -430,6 +634,7 @@ $('btn-rematch').onclick = () => { act({ type: 'ready' }); $('btn-rematch').disa
 $('btn-leave').onclick = () => backHome();
 
 function handle(m) {
+  dbg('debug', '← mensaje', m.type);
   switch (m.type) {
     case 'welcome': me = m.slot; break;
     case 'error': toast(m.message); backHome(); break;
