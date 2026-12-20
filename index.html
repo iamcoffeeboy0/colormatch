@@ -877,11 +877,11 @@ function onLobby(m) {
 
 /* ===== Lienzo: rejilla de pintura en espacio logarítmico (mezcla sustractiva). Remover = arrastrar pintura. ===== */
 const GW = 160, GH = 120, ZX = 80, ZY = 96, ZR = 17.6; // ZX/ZY/ZR = círculo de mezcla
-var RG = null, hist = [], needSnap = false, H = null, T = null, lastDraft = 0, lastMix = null, AL = null, P = null, cv = null, ctx = null, img = null, dirty = false, lastPt = null;
+var VIS = null, Q = null, VIS_STAMP = 0, RG = null, hist = [], needSnap = false, H = null, T = null, lastDraft = 0, lastMix = null, AL = null, P = null, cv = null, ctx = null, img = null, dirty = false, lastPt = null;
 function clearGrid() { if (!AL) return; hist.length = 0; RG.fill(0); AL.fill(0); P.fill(0); dirty = true; lastMix = null; const sp = document.getElementById('spat'); if (sp) sp.style.setProperty('--tip', 'transparent'); }
 function initBoard() {
   if (AL) return;
-  AL = new Float32Array(GW * GH); P = new Float32Array(GW * GH * 3); H = new Float32Array(GW * GH); T = new Float32Array(GW * GH); RG = new Float32Array(GW * GH);
+  AL = new Float32Array(GW * GH); P = new Float32Array(GW * GH * 3); H = new Float32Array(GW * GH); T = new Float32Array(GW * GH); RG = new Float32Array(GW * GH); VIS = new Int32Array(GW * GH); Q = new Int32Array(GW * GH);
   cv = $('board'); cv.width = GW; cv.height = GH; ctx = cv.getContext('2d'); img = ctx.createImageData(GW, GH);
   const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * GW, y: (e.clientY - r.top) / r.height * GH }; };
   cv.addEventListener('pointerdown', (e) => { if (!playing || submitted) return; cv.setPointerCapture(e.pointerId); lastPt = pos(e); needSnap = true; moveSpat(lastPt); });
@@ -951,11 +951,11 @@ function stir(x0, y0, x1, y1) { // la espátula arrastra la pintura (sin diluirl
   const dx = x1 - x0, dy = y1 - y0, R = 11;
   if (!dx && !dy) return;
   const xa = Math.max(0, Math.floor(x1 - R)), xb = Math.min(GW - 1, Math.ceil(x1 + R)), ya = Math.max(0, Math.floor(y1 - R)), yb = Math.min(GH - 1, Math.ceil(y1 + R));
-  let sa = 0; const sp = [0, 0, 0];
+  let sa = 0, seed = -1, bd = 1e9; const sp = [0, 0, 0];
   for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
-    if (Math.hypot(x - x1, y - y1) > R) continue;
+    const dd = Math.hypot(x - x1, y - y1); if (dd > R) continue;
     const i = y * GW + x;
-    if (AL[i] > 0.05) { sa += AL[i]; for (let c = 0; c < 3; c++) sp[c] += P[i * 3 + c]; }
+    if (AL[i] > 0.05) { sa += AL[i]; for (let c = 0; c < 3; c++) sp[c] += P[i * 3 + c]; if (dd < bd) { bd = dd; seed = i; } }
   }
   if (!sa) return;
   const ml = sp.map((v) => v / sa); // color medio bajo la espátula
@@ -970,7 +970,22 @@ function stir(x0, y0, x1, y1) { // la espátula arrastra la pintura (sin diluirl
       if (up) AL[i] += (ta - AL[i]) * k;
       for (let c = 0; c < 3; c++) P[i * 3 + c] += ((P[j * 3 + c] / aj) * (up ? ta : AL[i]) - P[i * 3 + c]) * k * (up ? 1 : 0.5);
     }
-    if (AL[i] > 0.05) for (let c = 0; c < 3; c++) P[i * 3 + c] += (ml[c] * AL[i] - P[i * 3 + c]) * 0.2 * f; // mezcla de color
+    if (AL[i] > 0.05) for (let c = 0; c < 3; c++) P[i * 3 + c] += (ml[c] * AL[i] - P[i * 3 + c]) * 0.4 * f; // mezcla de color bajo la espátula
+  }
+  // toda la masa de pintura conectada con la espátula se va uniformando (como al remover un charco entero)
+  if (seed >= 0) {
+    VIS_STAMP++; let head = 0, tail = 0, ta = 0; const tp = [0, 0, 0];
+    Q[tail++] = seed; VIS[seed] = VIS_STAMP;
+    while (head < tail) {
+      const i = Q[head++]; ta += AL[i]; tp[0] += P[i * 3]; tp[1] += P[i * 3 + 1]; tp[2] += P[i * 3 + 2];
+      const x = i % GW;
+      if (x > 0 && VIS[i - 1] !== VIS_STAMP && AL[i - 1] > 0.05) { VIS[i - 1] = VIS_STAMP; Q[tail++] = i - 1; }
+      if (x < GW - 1 && VIS[i + 1] !== VIS_STAMP && AL[i + 1] > 0.05) { VIS[i + 1] = VIS_STAMP; Q[tail++] = i + 1; }
+      if (i >= GW && VIS[i - GW] !== VIS_STAMP && AL[i - GW] > 0.05) { VIS[i - GW] = VIS_STAMP; Q[tail++] = i - GW; }
+      if (i < GW * (GH - 1) && VIS[i + GW] !== VIS_STAMP && AL[i + GW] > 0.05) { VIS[i + GW] = VIS_STAMP; Q[tail++] = i + GW; }
+    }
+    const g = [tp[0] / ta, tp[1] / ta, tp[2] / ta];
+    for (let k = 0; k < tail; k++) { const i = Q[k]; for (let c = 0; c < 3; c++) P[i * 3 + c] += (g[c] * AL[i] - P[i * 3 + c]) * 0.06; }
   }
 }
 function sample(wide) { // color medio de lo que hay dentro del círculo + cuánto lo cubre la pintura
@@ -1026,7 +1041,7 @@ function onCountdown(m) {
   $('timer-bar').style.width = '100%'; $('ring').style.setProperty('--p', 100); $('ring').classList.remove('urgent'); $('timer-bar').classList.remove('urgent');
   $('btn-ready').disabled = false; $('btn-rematch').disabled = false;
   show('play'); render();
-  const ov = $('countdown'); ov.hidden = false; ov.dataset.n = '';
+  const ov = $('countdown'); ov.hidden = false; ov.dataset.n = ''; submit.warned = false;
   clearInterval(tick);
   tick = setInterval(() => {
     const left = startsAt - (Date.now() + offset);
@@ -1054,6 +1069,11 @@ function endLocalTimer() { clearInterval(tick); clearTimeout(draftTimer); playin
 
 function submit(auto) {
   if (submitted) return;
+  if (auto !== true) { // envío manual: avisar antes si el círculo está vacío o casi vacío (enviar no se puede deshacer)
+    const smp = sample();
+    if (!smp.color) return toast('No hay pintura en el círculo. Llévala allí con la espátula antes de enviar.');
+    if (smp.cov < 0.12 && !submit.warned) { submit.warned = true; return toast('Hay muy poca pintura en el círculo y perderás puntos. Pulsa otra vez para enviar igualmente.'); }
+  }
   submitted = true; lastPt = null;
   clearTimeout(draftTimer);
   act({ type: 'submit', amounts, ...sample(auto === true) });
