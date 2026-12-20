@@ -698,7 +698,7 @@ function onLobby(m) {
   const mine = m.players.find((p) => p.slot === m.you);
   $('btn-ready').disabled = !!mine?.ready || m.players.length < 2;
   $('room-hint').textContent = m.players.length < 2
-    ? 'Esperando a que entre tu pareja…'
+    ? (myName() === 'Susu' ? 'Esperando a tu hombrecito…' : myName() === 'Mike sito' ? 'Esperando a tu mujercita…' : 'Esperando a que entre tu pareja…')
     : 'Cuando los dos estéis listos empieza la ronda.' + (isHost ? ' Mantén esta pestaña abierta.' : '');
 }
 
