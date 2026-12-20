@@ -88,6 +88,8 @@ input { background: var(--panel); border: 2px solid var(--line); border-radius: 
 .pbtn b { position: absolute; right: -7px; bottom: -4px; background: #ddd; color: #222; border-radius: 9px; font-size: .7rem; padding: 0 5px; }
 .l-error { color: #ff7b7b; } .l-warn { color: #ffb454; } .l-ok { color: #5ad17a; }
 .who { display: flex; gap: 10px; margin-bottom: 18px; } .who button { flex: 1; } .who button.on { background: var(--go); color: var(--wall); }
+#screen-play .duel { grid-template-columns: 1fr; }
+#screen-play .duel .swatch { height: 90px; }
 </style>
 </head>
 <body>
@@ -120,7 +122,6 @@ input { background: var(--panel); border: 2px solid var(--line); border-radius: 
     <div class="timer" aria-hidden="true"><div id="timer-bar"></div></div>
     <div class="duel">
       <figure><div id="sw-target" class="swatch unknown">?</div><figcaption>Objetivo</figcaption></figure>
-      <figure><div id="sw-mine" class="swatch"></div><figcaption>Tu círculo</figcaption></figure>
     </div>
     <p class="meta"><span id="time-left">45 s</span> &nbsp; Gotas <span id="drops">0</span>/16 &nbsp; <span id="opp-status">Tu rival está mezclando</span></p>
     <div class="board"><canvas id="board"></canvas><div id="zone"><span>¡Remueve!</span></div></div>
@@ -538,7 +539,7 @@ function endRound() {
     const r = p.submitted ?? p.draft ?? {};
     const am = r.amounts || sanitizeAmounts({});
     const color = r.color || null;
-    const sc = Math.round(score(color, G.target) * Math.min(1, (r.cov || 0) / 0.6) * 10) / 10; // poca pintura en el círculo = menos puntos
+    const sc = Math.round(score(color, G.target) * Math.min(1, (r.cov || 0) / 0.12) * 10) / 10; // basta con cubrir un 12 % del círculo; menos que eso resta puntos
     return { slot, name: p.name, amounts: am, color, score: sc };
   });
   const [a, b] = results;
@@ -725,37 +726,48 @@ function initBoard() {
       for (let i = 0; i < GW * GH; i++) {
         const a = AL[i], o = i * 4;
         if (a < 0.003) { d[o] = d[o + 1] = d[o + 2] = 255; }
-        else for (let c = 0; c < 3; c++) d[o + c] = 255 * (1 - Math.min(a, 1)) + 255 * Math.exp(P[i * 3 + c] / a) * Math.min(a, 1);
+        else { const op = Math.min(1, a * 2); for (let c = 0; c < 3; c++) d[o + c] = 255 * (1 - op) + 255 * Math.exp(P[i * 3 + c] / a) * op; }
         d[o + 3] = 255;
       }
       ctx.putImageData(img, 0, 0); dirty = false;
-      $('sw-mine').style.background = css(sample().color);
     }
     requestAnimationFrame(loop);
   })();
 }
 function dropPaint(p) {
   const lg = p.rgb.map((v) => Math.log(Math.max(v, 1) / 255));
-  const cx = 22 + Math.random() * (GW - 44), cy = 14 + Math.random() * 44, R = 9;
+  const cx = 22 + Math.random() * (GW - 44), cy = 14 + Math.random() * 44, R = 10;
   for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(GH - 1, Math.ceil(cy + R)); y++)
     for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(GW - 1, Math.ceil(cx + R)); x++) {
-      if (Math.hypot(x - cx, y - cy) > R) continue;
-      const i = y * GW + x, k = AL[i] < 0.05 ? 1 : 0.7;
+      const d = Math.hypot(x - cx, y - cy); if (d > R) continue;
+      const i = y * GW + x, k = (AL[i] < 0.05 ? 1 : 0.7) * Math.min(1, (R - d) / 2.5); // borde suave
       AL[i] += (1 - AL[i]) * k;
       for (let c = 0; c < 3; c++) P[i * 3 + c] += (lg[c] - P[i * 3 + c]) * k;
     }
 }
-function stir(x0, y0, x1, y1) { // la espátula arrastra la pintura en su dirección y la mezcla
+function stir(x0, y0, x1, y1) { // la espátula arrastra la pintura (sin diluirla de golpe) y la mezcla
   const dx = x1 - x0, dy = y1 - y0, R = 11;
   if (!dx && !dy) return;
-  for (let y = Math.max(0, Math.floor(y1 - R)); y <= Math.min(GH - 1, Math.ceil(y1 + R)); y++)
-    for (let x = Math.max(0, Math.floor(x1 - R)); x <= Math.min(GW - 1, Math.ceil(x1 + R)); x++) {
-      const d = Math.hypot(x - x1, y - y1); if (d > R) continue;
-      const sx = Math.min(GW - 1, Math.max(0, Math.round(x - dx * 1.5))), sy = Math.min(GH - 1, Math.max(0, Math.round(y - dy * 1.5)));
-      const i = y * GW + x, j = sy * GW + sx, t = 0.5 * (1 - d / R * 0.5);
-      AL[i] += (AL[j] - AL[i]) * t;
-      for (let c = 0; c < 3; c++) P[i * 3 + c] += (P[j * 3 + c] - P[i * 3 + c]) * t;
+  const xa = Math.max(0, Math.floor(x1 - R)), xb = Math.min(GW - 1, Math.ceil(x1 + R)), ya = Math.max(0, Math.floor(y1 - R)), yb = Math.min(GH - 1, Math.ceil(y1 + R));
+  let sa = 0; const sp = [0, 0, 0];
+  for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
+    if (Math.hypot(x - x1, y - y1) > R) continue;
+    const i = y * GW + x;
+    if (AL[i] > 0.05) { sa += AL[i]; for (let c = 0; c < 3; c++) sp[c] += P[i * 3 + c]; }
+  }
+  if (!sa) return;
+  const ml = sp.map((v) => v / sa); // color medio bajo la espátula
+  for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
+    const d = Math.hypot(x - x1, y - y1); if (d > R) continue;
+    const f = 1 - d / R * 0.5, i = y * GW + x;
+    const sx = Math.min(GW - 1, Math.max(0, Math.round(x - dx * 1.2))), sy = Math.min(GH - 1, Math.max(0, Math.round(y - dy * 1.2))), j = sy * GW + sx;
+    if (AL[j] > 0.05) { // arrastre: la pintura de atrás avanza, perdiendo solo un 3 % por paso
+      const k = 0.6 * f, ta = Math.min(1, AL[j]) * 0.97, aj = AL[j], up = ta > AL[i];
+      if (up) AL[i] += (ta - AL[i]) * k;
+      for (let c = 0; c < 3; c++) P[i * 3 + c] += ((P[j * 3 + c] / aj) * (up ? ta : AL[i]) - P[i * 3 + c]) * k * (up ? 1 : 0.5);
     }
+    if (AL[i] > 0.05) for (let c = 0; c < 3; c++) P[i * 3 + c] += (ml[c] * AL[i] - P[i * 3 + c]) * 0.2 * f; // mezcla de color
+  }
 }
 function sample() { // color medio de lo que hay dentro del círculo + cuánto lo cubre la pintura
   let a = 0, n = 0, tot = 0; const s = [0, 0, 0];
