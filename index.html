@@ -222,6 +222,19 @@ function describe(amounts) {
 }
 
 const PREFIX = 'colormatch-1v1-';
+// Servidores STUN/TURN. Con datos móviles (NAT estricto) hace falta TURN para que la conexión funcione.
+// Si tienes tu propio TURN (Metered, Cloudflare...), añádelo al principio de la lista.
+const PEER_OPTS = {
+  debug: 1,
+  config: {
+    iceCandidatePoolSize: 4,
+    iceServers: [
+      { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:global.stun.twilio.com:3478'] },
+      { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+      { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp', 'turns:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
+    ],
+  },
+};
 const $ = (id) => document.getElementById(id);
 const SCREENS = ['home', 'room', 'play', 'result'];
 const show = (name) => SCREENS.forEach((s) => ($('screen-' + s).hidden = s !== name));
@@ -364,13 +377,14 @@ function createRoom(tries = 0) {
   if (typeof Peer === 'undefined') return fail('No se pudo cargar la librería de conexión. Comprueba tu internet.');
   isHost = true; roomCode = randomCode();
   $('btn-create').disabled = true; $('btn-join').disabled = true;
-  peer = new Peer(PREFIX + roomCode);
+  peer = new Peer(PREFIX + roomCode, PEER_OPTS);
   peer.on('open', () => {
     G.players[0] = newPlayer(myName() || 'Jugador 1');
     handle({ type: 'welcome', slot: 0 });
     lobby();
   });
   peer.on('connection', onGuest);
+  peer.on('disconnected', () => { try { peer && !peer.destroyed && peer.reconnect(); } catch {} });
   peer.on('error', (e) => {
     if (e.type === 'unavailable-id' && tries < 5) { try { peer.destroy(); } catch {} createRoom(tries + 1); }
     else fail('No se pudo crear la sala (' + e.type + '). Prueba otra vez.');
@@ -381,14 +395,14 @@ function joinRoom(code) {
   if (typeof Peer === 'undefined') return fail('No se pudo cargar la librería de conexión. Comprueba tu internet.');
   isHost = false; roomCode = code;
   $('btn-create').disabled = true; $('btn-join').disabled = true;
-  const t = setTimeout(() => fail('No se pudo conectar. Comprueba el código y que tu pareja tenga la sala abierta.'), 15000);
-  peer = new Peer();
+  const t = setTimeout(() => fail('No se pudo conectar. Comprueba el código, que tu pareja tenga la sala abierta, o prueba con otra red (wifi).'), 30000);
+  peer = new Peer(undefined, PEER_OPTS);
   peer.on('open', () => {
     conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
     conn.on('open', () => { clearTimeout(t); conn.send({ type: 'hello', name: myName() }); });
     conn.on('data', handle);
     conn.on('close', () => { clearTimeout(t); if (!closing) { toast('La sala se ha cerrado.'); backHome(); } });
-    conn.on('error', () => {});
+    conn.on('error', (e) => toast('Error de conexión: ' + (e.type || e.message || e)));
   });
   peer.on('error', (e) => {
     clearTimeout(t);
