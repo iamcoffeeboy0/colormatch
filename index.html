@@ -176,12 +176,17 @@ h1 { margin-bottom: 10px; }
   .pbtn { width: 62px; height: 62px; }
   .paints { gap: 18px; justify-content: flex-start; }
   .scene { max-width: 440px; }
+  /* el título y el botón de silencio se alinean con el contenido de cada pantalla */
+  h1 { max-width: 720px; margin-left: auto; margin-right: auto; }
+  #mute { right: max(10px, calc((100vw - 720px) / 2)); }
+  main:has(#screen-play:not([hidden])) h1 { max-width: none; margin-left: 0; margin-right: 0; }
+  body:has(#screen-play:not([hidden])) #mute { right: max(10px, calc((100vw - 1120px) / 2 + 16px)); }
 }
 </style>
 </head>
 <body>
 <main>
-  <h1>Colormatch - <span class="vs">1 vs 1</span></h1>
+  <h1>Colormatch <span class="vs">1 vs 1</span></h1>
 
   <section id="screen-home">
     <p class="lead">Los dos veis el mismo color. Gana quien lo iguale mejor mezclando la pintura a mano.</p>
