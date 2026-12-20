@@ -422,16 +422,20 @@ function describe(amounts) {
 }
 
 const PREFIX = 'colormatch-1v1-';
-// Servidores STUN/TURN. Con datos móviles (NAT estricto) hace falta TURN para que la conexión funcione.
-// Si tienes tu propio TURN (Metered, Cloudflare...), añádelo al principio de la lista.
+// Servidores STUN/TURN (Metered). PEGA AQUÍ tu contraseña real (el "credential" del panel de Metered).
+const TURN_USER = '1418d8072ea050a0b24e1480';
+const TURN_PASSWORD = 'lgFaC3PvaYTXPoyh';
+if (TURN_PASSWORD.startsWith('PEGA')) dbg('error', 'FALTA la contraseña TURN: edita TURN_PASSWORD en el código');
 const PEER_OPTS = {
   debug: 3,
   config: {
     iceCandidatePoolSize: 4,
     iceServers: [
-      { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:global.stun.twilio.com:3478'] },
-      { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
-      { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp', 'turns:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: ['stun:stun.relay.metered.ca:80', 'stun:stun.l.google.com:19302'] },
+      { urls: 'turn:global.relay.metered.ca:80', username: TURN_USER, credential: TURN_PASSWORD },
+      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: TURN_USER, credential: TURN_PASSWORD },
+      { urls: 'turn:global.relay.metered.ca:443', username: TURN_USER, credential: TURN_PASSWORD },
+      { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: TURN_USER, credential: TURN_PASSWORD },
     ],
   },
 };
@@ -587,7 +591,14 @@ function createRoom(tries = 0) {
   });
   peer.on('connection', onGuest);
   peer.on('disconnected', () => { try { peer && !peer.destroyed && peer.reconnect(); } catch {} });
+  let opened = false;
+  peer.on('open', () => { opened = true; });
   peer.on('error', (e) => {
+    if (opened && ['network', 'socket-error', 'socket-closed', 'server-error'].includes(e.type)) {
+      toast('Conexión con el servidor inestable, reconectando…');
+      setTimeout(() => { try { peer && !peer.destroyed && peer.reconnect(); } catch {} }, 1500);
+      return;
+    }
     if (e.type === 'unavailable-id' && tries < 5) { try { peer.destroy(); } catch {} createRoom(tries + 1); }
     else fail('No se pudo crear la sala (' + e.type + '). Prueba otra vez.');
   });
