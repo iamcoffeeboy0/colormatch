@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colormatch 1 vs 1</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+/* Fondo gris neutro: así se juzga el color en un estudio. Los únicos colores vivos son las pinturas. */
+:root {
+  --wall: #c8c9c9;
+  --ink: #232526;
+  --ink-soft: #55595b;
+  --panel: #e6e7e7;
+  --line: #9a9d9e;
+  --go: #232526;
+  font-family: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --wall: #3a3c3d; --ink: #ececec; --ink-soft: #b4b7b8; --panel: #2c2e2f; --line: #6b6e6f; --go: #ececec; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--wall); color: var(--ink); }
+main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 20px; }
+h1 .vs { font-weight: 400; color: var(--ink-soft); font-size: 1.1rem; margin-left: .3em; }
+h2 { font-size: 1.6rem; margin: 0 0 14px; letter-spacing: -0.01em; }
+.lead { font-size: 1.1rem; max-width: 34ch; line-height: 1.45; margin: 0 0 20px; }
+.hint { color: var(--ink-soft); font-size: .95rem; min-height: 1.4em; }
+[hidden] { display: none !important; }
+
+button, input { font: inherit; color: inherit; }
+button {
+  border: 2px solid var(--ink); background: transparent; border-radius: 999px;
+  padding: 10px 20px; cursor: pointer; font-weight: 600;
+}
+button:hover:not(:disabled) { background: var(--panel); }
+button.primary { background: var(--go); color: var(--wall); }
+button.primary:hover:not(:disabled) { background: var(--go); opacity: .88; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+:focus-visible { outline: 3px solid #1f6fe0; outline-offset: 2px; }
+input { background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
+.field { display: block; font-weight: 600; margin-bottom: 16px; }
+.field input { margin-top: 6px; font-weight: 400; }
+.join { display: flex; gap: 8px; margin-top: 20px; }
+.join input { text-transform: uppercase; }
+#btn-create { width: 100%; }
+
+.code { font-size: 3.2rem; font-weight: 800; letter-spacing: .12em; margin: 0 0 12px; }
+.players { list-style: none; padding: 0; margin: 20px 0; }
+.players li { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.players .st { color: var(--ink-soft); }
+
+/* Los dos colores se tocan, como al comparar muestras de pintura */
+.duel { display: grid; grid-template-columns: 1fr 1fr; margin: 12px 0; }
+.duel.three { grid-template-columns: repeat(3, 1fr); }
+.duel figure { margin: 0; }
+.swatch { height: 38vmin; max-height: 260px; min-height: 130px; display: grid; place-items: center; font-size: 3rem; font-weight: 800; background: #fff; }
+.swatch.unknown { background: var(--panel); color: var(--ink-soft); }
+.duel figcaption { padding: 6px 2px; font-size: .9rem; color: var(--ink-soft); }
+.duel figcaption strong { display: block; color: var(--ink); font-size: 1.5rem; }
+.meta { color: var(--ink-soft); margin: 4px 0 16px; }
+.timer { height: 6px; background: var(--panel); }
+#timer-bar { height: 100%; width: 100%; background: var(--go); }
+
+.paints { list-style: none; padding: 0; margin: 0 0 18px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.paint { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.dab { width: 100%; max-width: 84px; aspect-ratio: 1; border-radius: 46% 54% 50% 50% / 52% 46% 54% 48%; border: 2px solid rgba(0,0,0,.25); display: grid; place-items: center; font-size: 1.5rem; font-weight: 800; }
+.paint .name { font-size: .85rem; }
+.step { display: flex; gap: 6px; }
+.step button { padding: 2px 12px; font-size: 1.2rem; line-height: 1.4; }
+.actions { display: flex; gap: 10px; justify-content: space-between; }
+.actions .primary { flex: 1; }
+
+.tally { font-size: 1.1rem; font-weight: 600; }
+.overlay { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--wall) 88%, transparent); font-size: 9rem; font-weight: 800; }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--go); color: var(--wall); padding: 10px 18px; border-radius: 999px; font-weight: 600; }
+@media (max-width: 460px) { .paints { gap: 4px; } .paint .name { font-size: .75rem; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Colormatch <span class="vs">1 vs 1</span></h1>
+
+  <section id="screen-home">
+    <p class="lead">Los dos veis el mismo color. Gana quien lo iguale mejor mezclando pintura.</p>
+    <label class="field">Tu nombre
+      <input id="name" maxlength="16" placeholder="Jugador" autocomplete="nickname">
+    </label>
+    <button id="btn-create" class="primary">Crear sala</button>
+    <div class="join">
+      <input id="code" maxlength="6" placeholder="Código de sala" autocapitalize="characters" aria-label="Código de sala">
+      <button id="btn-join">Unirse</button>
+    </div>
+  </section>
+
+  <section id="screen-room" hidden>
+    <p class="lead">Dile este código a tu pareja.</p>
+    <p class="code" id="room-code"></p>
+    <button id="btn-copy">Copiar código</button>
+    <ul id="players" class="players"></ul>
+    <button id="btn-ready" class="primary">Estoy listo</button>
+    <p id="room-hint" class="hint"></p>
+    <button id="btn-leave">Salir de la sala</button>
+  </section>
+
+  <section id="screen-play" hidden>
+    <div class="timer" aria-hidden="true"><div id="timer-bar"></div></div>
+    <div class="duel">
+      <figure><div id="sw-target" class="swatch unknown">?</div><figcaption>Objetivo</figcaption></figure>
+      <figure><div id="sw-mine" class="swatch"></div><figcaption>Tu mezcla</figcaption></figure>
+    </div>
+    <p class="meta"><span id="time-left">45 s</span> &nbsp; Gotas <span id="drops">0</span>/16 &nbsp; <span id="opp-status">Tu rival está mezclando</span></p>
+    <ul id="paints" class="paints"></ul>
+    <div class="actions">
+      <button id="btn-clear">Vaciar paleta</button>
+      <button id="btn-submit" class="primary">Enviar mezcla</button>
+    </div>
+    <div id="countdown" class="overlay" hidden></div>
+  </section>
+
+  <section id="screen-result" hidden>
+    <h2 id="result-title"></h2>
+    <div class="duel three" id="result-swatches"></div>
+    <p id="tally" class="tally"></p>
+    <p id="recipe" class="hint"></p>
+    <button id="btn-rematch" class="primary">Revancha</button>
+    <p id="rematch-status" class="hint"></p>
+    <button onclick="document.getElementById('btn-leave').click()">Salir de la sala</button>
+  </section>
+</main>
+<div id="toast" role="status" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+// ---- Mezcla de pintura y puntuación ----
+// Lógica compartida: la usan el servidor (para puntuar) y el cliente (para previsualizar).
+// Una sola fuente de verdad => la puntuación no depende de lo que diga el navegador.
+
+const PAINTS = [
+  { id: 'red',    name: 'Rojo',     rgb: [205, 32, 44] },
+  { id: 'yellow', name: 'Amarillo', rgb: [248, 208, 32] },
+  { id: 'blue',   name: 'Azul',     rgb: [28, 62, 176] },
+  { id: 'white',  name: 'Blanco',   rgb: [250, 249, 244] },
+  { id: 'black',  name: 'Negro',    rgb: [24, 24, 28] },
+];
+
+const MAX_DROPS = 16;       // gotas totales por jugador
+const ROUND_SECONDS = 45;   // duración de la ronda
+const COUNTDOWN_SECONDS = 3;
+
+// Mezcla "de pintura" (sustractiva): media geométrica ponderada por canal.
+// Azul + amarillo => verde, rojo + amarillo => naranja, blanco aclara, negro oscurece.
+function mix(amounts) {
+  let total = 0;
+  for (const p of PAINTS) total += amounts?.[p.id] || 0;
+  if (total <= 0) return null; // lienzo vacío
+  const out = [0, 0, 0];
+  for (let c = 0; c < 3; c++) {
+    let s = 0;
+    for (const p of PAINTS) {
+      const w = (amounts[p.id] || 0) / total;
+      if (w > 0) s += w * Math.log(Math.max(p.rgb[c], 1) / 255);
+    }
+    out[c] = Math.round(255 * Math.exp(s));
+  }
+  return out;
+}
+
+// Normaliza lo que llega del cliente: enteros, 0..MAX_DROPS, y máximo MAX_DROPS en total.
+function sanitizeAmounts(raw) {
+  const out = {};
+  let left = MAX_DROPS;
+  for (const p of PAINTS) {
+    let n = Math.floor(Number(raw?.[p.id]));
+    if (!Number.isFinite(n) || n < 0) n = 0;
+    n = Math.min(n, left);
+    out[p.id] = n;
+    left -= n;
+  }
+  return out;
+}
+
+function srgbToLab([r, g, b]) {
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const R = lin(r), G = lin(g), B = lin(b);
+  const X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047;
+  const Y = 0.2126 * R + 0.7152 * G + 0.0722 * B;
+  const Z = (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883;
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const fx = f(X), fy = f(Y), fz = f(Z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+
+function deltaE(a, b) {
+  const A = srgbToLab(a), B = srgbToLab(b);
+  return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]);
+}
+
+// 100 % = idéntico. ΔE 5 ≈ 87 %, ΔE 10 ≈ 75 %, ΔE 20 ≈ 56 %.
+function score(color, target) {
+  if (!color) return 0;
+  return Math.round(1000 * Math.exp(-deltaE(color, target) / 35)) / 10;
+}
+
+// El objetivo se genera mezclando 2-3 pinturas, así que siempre se puede igualar al 100 %.
+function randomTarget() {
+  const ids = PAINTS.map((p) => p.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  const k = 2 + Math.floor(Math.random() * 2);
+  const recipe = {};
+  for (const id of PAINTS.map((p) => p.id)) recipe[id] = 0;
+  for (const id of ids.slice(0, k)) recipe[id] = 1 + Math.floor(Math.random() * 4);
+  return { rgb: mix(recipe), recipe };
+}
+
+function describe(amounts) {
+  const parts = PAINTS.filter((p) => amounts?.[p.id] > 0).map((p) => `${p.name} ×${amounts[p.id]}`);
+  return parts.length ? parts.join(', ') : 'nada';
+}
+
+const PREFIX = 'colormatch-1v1-';
+const $ = (id) => document.getElementById(id);
+const SCREENS = ['home', 'room', 'play', 'result'];
+const show = (name) => SCREENS.forEach((s) => ($('screen-' + s).hidden = s !== name));
+const css = (rgb) => (rgb ? `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]})` : '#fff');
+
+let isHost = false, peer = null, conn = null, me = 0, roomCode = '', closing = false;
+let offset = 0, startsAt = 0, endsAt = 0, tick = null, draftTimer = null;
+let amounts = {}, submitted = false, playing = false;
+const resetAmounts = () => { amounts = Object.fromEntries(PAINTS.map((p) => [p.id, 0])); };
+resetAmounts();
+
+function toast(text) {
+  const t = $('toast');
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toast.id);
+  toast.id = setTimeout(() => (t.hidden = true), 4000);
+}
+
+/* =====================  ANFITRIÓN (quien crea la sala)  =====================
+   El anfitrión hace de "servidor": elige el color, cuenta el tiempo y puntúa.
+   Es el jugador 0. La otra persona es el jugador 1. */
+const G = { phase: 'waiting', players: [null, null], target: null, recipe: null, startsAt: 0, endsAt: 0, timers: [] };
+const newPlayer = (name) => ({ name, ready: false, draft: {}, submitted: null, wins: 0 });
+
+function toSlot(slot, msg) {
+  if (slot === 0) handle(msg);
+  else if (conn && conn.open) conn.send(msg);
+}
+const bc = (msg) => [0, 1].forEach((s) => G.players[s] && toSlot(s, msg));
+function lobby() {
+  const list = G.players.map((p, i) => p && { slot: i, name: p.name, ready: p.ready, wins: p.wins }).filter(Boolean);
+  [0, 1].forEach((s) => G.players[s] && toSlot(s, { type: 'lobby', phase: G.phase, you: s, players: list }));
+}
+const clearTimers = () => { G.timers.forEach(clearTimeout); G.timers = []; };
+
+function hostReceive(slot, m) {
+  const p = G.players[slot];
+  if (!p || !m) return;
+  switch (m.type) {
+    case 'hello': {
+      const clean = String(m.name || '').replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 16);
+      if (clean) p.name = clean;
+      lobby(); break;
+    }
+    case 'ready': {
+      if (G.phase === 'playing') return;
+      p.ready = true; lobby();
+      if (G.players[0] && G.players[1] && G.players.every((x) => x.ready)) startRound();
+      break;
+    }
+    case 'draft':
+      if (G.phase === 'playing' && Date.now() >= G.startsAt && !p.submitted) p.draft = sanitizeAmounts(m.amounts);
+      break;
+    case 'submit': {
+      if (G.phase !== 'playing' || Date.now() < G.startsAt || p.submitted) return;
+      p.submitted = sanitizeAmounts(m.amounts);
+      toSlot(1 - slot, { type: 'opponent_submitted' });
+      if (G.players.every((x) => x && x.submitted)) endRound();
+      break;
+    }
+  }
+}
+
+function startRound() {
+  clearTimers();
+  G.phase = 'playing';
+  const t = randomTarget();
+  G.target = t.rgb; G.recipe = t.recipe;
+  G.players.forEach((p) => { p.ready = false; p.draft = {}; p.submitted = null; });
+  const now = Date.now();
+  G.startsAt = now + COUNTDOWN_SECONDS * 1000;
+  G.endsAt = G.startsAt + ROUND_SECONDS * 1000;
+  bc({ type: 'countdown', startsAt: G.startsAt, endsAt: G.endsAt, serverNow: now });
+  G.timers.push(setTimeout(() => bc({ type: 'go', target: G.target }), COUNTDOWN_SECONDS * 1000));
+  G.timers.push(setTimeout(endRound, (COUNTDOWN_SECONDS + ROUND_SECONDS) * 1000 + 2500));
+}
+
+function endRound() {
+  if (G.phase !== 'playing') return;
+  clearTimers();
+  G.phase = 'result';
+  const results = G.players.map((p, slot) => {
+    const am = p.submitted ?? sanitizeAmounts(p.draft);
+    const color = mix(am);
+    return { slot, name: p.name, amounts: am, color, score: score(color, G.target) };
+  });
+  const [a, b] = results;
+  const winner = Math.abs(a.score - b.score) < 0.05 ? null : a.score > b.score ? 0 : 1;
+  if (winner !== null) G.players[winner].wins++;
+  G.players.forEach((p) => (p.ready = false));
+  bc({ type: 'result', target: G.target, recipe: G.recipe, results, winner, wins: G.players.map((p) => p.wins) });
+  lobby();
+}
+
+function onLeave(slot) {
+  G.players[slot] = null;
+  clearTimers();
+  const hadGame = G.phase !== 'waiting';
+  G.phase = 'waiting';
+  G.players.forEach((p) => p && Object.assign(p, { ready: false, wins: 0, draft: {}, submitted: null }));
+  if (hadGame) bc({ type: 'opponent_left' });
+  lobby();
+}
+
+function onGuest(c) {
+  if (conn) {
+    c.on('open', () => { c.send({ type: 'error', message: 'La sala está llena.' }); setTimeout(() => c.close(), 300); });
+    return;
+  }
+  conn = c;
+  c.on('open', () => { G.players[1] = newPlayer('Jugador 2'); c.send({ type: 'welcome', slot: 1 }); lobby(); });
+  c.on('data', (m) => hostReceive(1, m));
+  c.on('close', () => { if (conn === c) { conn = null; onLeave(1); } });
+  c.on('error', () => {});
+}
+
+/* =====================  CONEXIÓN  ===================== */
+const myName = () => $('name').value.trim();
+const randomCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
+
+function act(m) { // lo que hace este jugador: lo procesa el anfitrión (o yo mismo, si lo soy)
+  if (isHost) hostReceive(0, m);
+  else if (conn && conn.open) conn.send(m);
+}
+
+function backHome() {
+  closing = true;
+  endLocalTimer();
+  try { conn && conn.close(); } catch {}
+  try { peer && peer.destroy(); } catch {}
+  peer = null; conn = null; isHost = false;
+  G.phase = 'waiting'; G.players = [null, null]; clearTimers();
+  closing = false;
+  $('btn-create').disabled = false; $('btn-join').disabled = false;
+  show('home');
+}
+function fail(msg) { toast(msg); backHome(); }
+
+function createRoom(tries = 0) {
+  if (typeof Peer === 'undefined') return fail('No se pudo cargar la librería de conexión. Comprueba tu internet.');
+  isHost = true; roomCode = randomCode();
+  $('btn-create').disabled = true; $('btn-join').disabled = true;
+  peer = new Peer(PREFIX + roomCode);
+  peer.on('open', () => {
+    G.players[0] = newPlayer(myName() || 'Jugador 1');
+    handle({ type: 'welcome', slot: 0 });
+    lobby();
+  });
+  peer.on('connection', onGuest);
+  peer.on('error', (e) => {
+    if (e.type === 'unavailable-id' && tries < 5) { try { peer.destroy(); } catch {} createRoom(tries + 1); }
+    else fail('No se pudo crear la sala (' + e.type + '). Prueba otra vez.');
+  });
+}
+
+function joinRoom(code) {
+  if (typeof Peer === 'undefined') return fail('No se pudo cargar la librería de conexión. Comprueba tu internet.');
+  isHost = false; roomCode = code;
+  $('btn-create').disabled = true; $('btn-join').disabled = true;
+  const t = setTimeout(() => fail('No se pudo conectar. Comprueba el código y que tu pareja tenga la sala abierta.'), 15000);
+  peer = new Peer();
+  peer.on('open', () => {
+    conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+    conn.on('open', () => { clearTimeout(t); conn.send({ type: 'hello', name: myName() }); });
+    conn.on('data', handle);
+    conn.on('close', () => { clearTimeout(t); if (!closing) { toast('La sala se ha cerrado.'); backHome(); } });
+    conn.on('error', () => {});
+  });
+  peer.on('error', (e) => {
+    clearTimeout(t);
+    fail(e.type === 'peer-unavailable' ? 'No existe ninguna sala con ese código.' : 'Error de conexión (' + e.type + ').');
+  });
+}
+
+/* =====================  PANTALLAS  ===================== */
+try { $('name').value = localStorage.getItem('cm-name') || ''; } catch {}
+const saveName = () => { try { localStorage.setItem('cm-name', myName()); } catch {} };
+
+$('btn-create').onclick = () => { saveName(); createRoom(); };
+$('btn-join').onclick = () => {
+  const c = $('code').value.trim().toUpperCase();
+  if (c.length < 3) return toast('Escribe el código de la sala.');
+  saveName(); joinRoom(c);
+};
+$('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
+$('btn-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(roomCode); toast('Código copiado.'); }
+  catch { toast('Díselo a tu pareja: ' + roomCode); }
+};
+$('btn-ready').onclick = () => { act({ type: 'ready' }); $('btn-ready').disabled = true; };
+$('btn-rematch').onclick = () => { act({ type: 'ready' }); $('btn-rematch').disabled = true; };
+$('btn-leave').onclick = () => backHome();
+
+function handle(m) {
+  switch (m.type) {
+    case 'welcome': me = m.slot; break;
+    case 'error': toast(m.message); backHome(); break;
+    case 'lobby': onLobby(m); break;
+    case 'countdown': onCountdown(m); break;
+    case 'go': onGo(m); break;
+    case 'opponent_submitted': $('opp-status').textContent = 'Tu rival ya ha enviado'; break;
+    case 'opponent_left': toast('Tu rival se ha ido.'); endLocalTimer(); break;
+    case 'result': onResult(m); break;
+  }
+}
+
+function onLobby(m) {
+  if (m.phase === 'playing') return;
+  const rival = m.players.find((p) => p.slot !== m.you);
+  if (m.phase === 'result') {
+    $('rematch-status').textContent = rival ? (rival.ready ? 'Tu rival quiere revancha.' : '') : 'Tu rival se ha ido.';
+    return;
+  }
+  show('room');
+  $('room-code').textContent = roomCode;
+  const ul = $('players');
+  ul.replaceChildren();
+  for (const p of m.players) {
+    const li = document.createElement('li');
+    const a = document.createElement('span'); a.textContent = p.slot === m.you ? `${p.name} (tú)` : p.name;
+    const b = document.createElement('span'); b.className = 'st'; b.textContent = p.ready ? 'Listo' : 'Esperando';
+    li.append(a, b); ul.append(li);
+  }
+  const mine = m.players.find((p) => p.slot === m.you);
+  $('btn-ready').disabled = !!mine?.ready || m.players.length < 2;
+  $('room-hint').textContent = m.players.length < 2
+    ? 'Esperando a que entre tu pareja…'
+    : 'Cuando los dos estéis listos empieza la ronda.' + (isHost ? ' Mantén esta pestaña abierta.' : '');
+}
+
+function buildPaints() {
+  const ul = $('paints');
+  ul.replaceChildren();
+  for (const p of PAINTS) {
+    const li = document.createElement('li'); li.className = 'paint';
+    const dab = document.createElement('div'); dab.className = 'dab'; dab.id = 'dab-' + p.id;
+    dab.style.background = css(p.rgb);
+    dab.style.color = (p.rgb[0] * 0.3 + p.rgb[1] * 0.6 + p.rgb[2] * 0.1) > 140 ? '#232526' : '#fff';
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = p.name;
+    const step = document.createElement('div'); step.className = 'step';
+    const minus = document.createElement('button'); minus.textContent = '−'; minus.setAttribute('aria-label', 'Quitar ' + p.name);
+    const plus = document.createElement('button'); plus.textContent = '+'; plus.setAttribute('aria-label', 'Añadir ' + p.name);
+    minus.onclick = () => change(p.id, -1);
+    plus.onclick = () => change(p.id, +1);
+    step.append(minus, plus);
+    li.append(dab, name, step); ul.append(li);
+  }
+}
+const drops = () => PAINTS.reduce((s, p) => s + amounts[p.id], 0);
+
+function change(id, d) {
+  if (!playing || submitted) return;
+  if (d > 0 && drops() >= MAX_DROPS) return toast(`Máximo ${MAX_DROPS} gotas.`);
+  amounts[id] = Math.max(0, amounts[id] + d);
+  render();
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => act({ type: 'draft', amounts }), 250);
+}
+
+function render() {
+  $('sw-mine').style.background = css(mix(amounts));
+  $('drops').textContent = drops();
+  for (const p of PAINTS) $('dab-' + p.id).textContent = amounts[p.id] || '';
+  const lock = !playing || submitted;
+  document.querySelectorAll('#paints button, #btn-clear, #btn-submit').forEach((b) => (b.disabled = lock));
+}
+
+function onCountdown(m) {
+  offset = m.serverNow - Date.now();
+  startsAt = m.startsAt; endsAt = m.endsAt;
+  resetAmounts(); submitted = false; playing = false;
+  buildPaints();
+  const t = $('sw-target'); t.className = 'swatch unknown'; t.style.background = ''; t.textContent = '?';
+  $('opp-status').textContent = 'Tu rival está mezclando';
+  $('timer-bar').style.width = '100%';
+  $('btn-ready').disabled = false; $('btn-rematch').disabled = false;
+  show('play'); render();
+  const ov = $('countdown'); ov.hidden = false;
+  clearInterval(tick);
+  tick = setInterval(() => {
+    const left = startsAt - (Date.now() + offset);
+    if (left > 0) ov.textContent = Math.ceil(left / 1000);
+    else { ov.hidden = true; clearInterval(tick); runTimer(); }
+  }, 50);
+}
+
+function onGo(m) {
+  const t = $('sw-target');
+  t.className = 'swatch'; t.textContent = ''; t.style.background = css(m.target);
+  playing = true; render();
+}
+
+function runTimer() {
+  tick = setInterval(() => {
+    const left = endsAt - (Date.now() + offset);
+    $('time-left').textContent = Math.max(0, Math.ceil(left / 1000)) + ' s';
+    $('timer-bar').style.width = Math.max(0, (left / (endsAt - startsAt)) * 100) + '%';
+    if (left <= 0) { clearInterval(tick); submit(); }
+  }, 100);
+}
+function endLocalTimer() { clearInterval(tick); clearTimeout(draftTimer); playing = false; $('countdown').hidden = true; }
+
+function submit() {
+  if (submitted) return;
+  submitted = true;
+  clearTimeout(draftTimer);
+  act({ type: 'submit', amounts });
+  render();
+}
+$('btn-submit').onclick = submit;
+$('btn-clear').onclick = () => { resetAmounts(); render(); act({ type: 'draft', amounts }); };
+
+function onResult(m) {
+  endLocalTimer();
+  show('result');
+  const mine = m.results.find((r) => r.slot === me);
+  const rival = m.results.find((r) => r.slot !== me);
+  $('result-title').textContent = m.winner === null ? 'Empate' : m.winner === me ? '¡Has ganado!' : `Gana ${rival?.name ?? 'tu rival'}`;
+  const box = $('result-swatches');
+  box.replaceChildren();
+  const cell = (label, color, scoreText) => {
+    const f = document.createElement('figure');
+    const s = document.createElement('div'); s.className = 'swatch'; s.style.background = css(color);
+    const c = document.createElement('figcaption');
+    if (scoreText) { const b = document.createElement('strong'); b.textContent = scoreText; c.append(b); }
+    c.append(label);
+    f.append(s, c); box.append(f);
+  };
+  cell('Objetivo', m.target, '');
+  cell('Tú', mine?.color, mine ? mine.score.toFixed(1) + ' %' : '');
+  if (rival) cell(rival.name, rival.color, rival.score.toFixed(1) + ' %');
+  $('tally').textContent = `Marcador: ${m.wins[me] ?? 0} – ${m.wins[1 - me] ?? 0}`;
+  $('recipe').textContent = `Receta del objetivo: ${describe(m.recipe)}. Tu mezcla: ${describe(mine?.amounts)}.`;
+  $('rematch-status').textContent = '';
+  $('btn-rematch').disabled = false;
+}
+
+// Si abres el archivo con ?room=CODIGO, el código sale ya escrito
+const fromUrl = new URLSearchParams(location.search).get('room');
+if (fromUrl) $('code').value = fromUrl.toUpperCase();
+show('home');
+</script>
+</body>
+</html>
