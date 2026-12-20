@@ -159,11 +159,29 @@ h1 { margin-bottom: 10px; }
 .paints { margin: 10px 0; }
 #mute { right: max(10px, calc((100vw - 640px) / 2 + 16px)); top: 14px; }
 @media (max-height: 800px) { #screen-play .hint { display: none; } }
+/* --- escritorio ancho: más grande y la partida en dos columnas --- */
+@media (min-width: 1000px) {
+  html { font-size: 112.5%; }
+  main { max-width: 1120px; padding-top: 28px; }
+  h1 { font-size: 2.6rem; }
+  #mute { right: max(10px, calc((100vw - 1120px) / 2 + 16px)); top: 30px; width: 46px; height: 46px; }
+  #screen-home, #screen-room, #screen-result { max-width: 720px; margin: 0 auto; }
+  .who img { height: 150px; }
+  button.primary { padding: 14px 22px; font-size: 1.1rem; }
+  #screen-play:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr); gap: 0 28px; align-items: start; }
+  #screen-play > * { grid-column: 2; }
+  #screen-play > .board { grid-column: 1; grid-row: 1 / span 6; width: min(100%, calc(78vh * 4 / 3)); margin: 0; }
+  #screen-play .hint { display: block; }
+  #screen-play .duel .swatch { height: clamp(70px, 12vh, 130px); }
+  .pbtn { width: 62px; height: 62px; }
+  .paints { gap: 18px; justify-content: flex-start; }
+  .scene { max-width: 440px; }
+}
 </style>
 </head>
 <body>
 <main>
-  <h1>Colormatch <span class="vs">1 vs 1</span></h1>
+  <h1>Colormatch - <span class="vs">1 vs 1</span></h1>
 
   <section id="screen-home">
     <p class="lead">Los dos veis el mismo color. Gana quien lo iguale mejor mezclando la pintura a mano.</p>
