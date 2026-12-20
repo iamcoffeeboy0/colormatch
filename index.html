@@ -713,7 +713,7 @@ function onLobby(m) {
 
 /* ===== Lienzo: rejilla de pintura en espacio logarítmico (mezcla sustractiva). Remover = arrastrar pintura. ===== */
 const GW = 160, GH = 120, ZX = 80, ZY = 96, ZR = 17.6; // ZX/ZY/ZR = círculo de mezcla
-var H = null, T = null, lastMix = null, AL = null, P = null, cv = null, ctx = null, img = null, dirty = false, lastPt = null;
+var H = null, T = null, lastDraft = 0, lastMix = null, AL = null, P = null, cv = null, ctx = null, img = null, dirty = false, lastPt = null;
 function clearGrid() { if (!AL) return; AL.fill(0); P.fill(0); dirty = true; lastMix = null; const sp = document.getElementById('spat'); if (sp) sp.style.setProperty('--tip', 'transparent'); }
 function initBoard() {
   if (AL) return;
@@ -727,6 +727,7 @@ function initBoard() {
     const q = pos(e), n = Math.max(1, Math.ceil(Math.hypot(q.x - lastPt.x, q.y - lastPt.y) / 4));
     for (let k = 1; k <= n; k++) stir(lastPt.x + (q.x - lastPt.x) * (k - 1) / n, lastPt.y + (q.y - lastPt.y) * (k - 1) / n, lastPt.x + (q.x - lastPt.x) * k / n, lastPt.y + (q.y - lastPt.y) * k / n);
     lastPt = q; dirty = true; moveSpat(q);
+    if (Date.now() - lastDraft > 800) { lastDraft = Date.now(); act({ type: 'draft', amounts, ...sample() }); } // borrador periódico por si se corta la conexión
   });
   const up = () => { if (lastPt) { lastPt = null; scheduleDraft(); } };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -798,7 +799,7 @@ function stir(x0, y0, x1, y1) { // la espátula arrastra la pintura (sin diluirl
     if (AL[i] > 0.05) for (let c = 0; c < 3; c++) P[i * 3 + c] += (ml[c] * AL[i] - P[i * 3 + c]) * 0.2 * f; // mezcla de color
   }
 }
-function sample() { // color medio de lo que hay dentro del círculo + cuánto lo cubre la pintura
+function sample(wide) { // color medio de lo que hay dentro del círculo + cuánto lo cubre la pintura
   let a = 0, n = 0, tot = 0; const s = [0, 0, 0];
   for (let y = Math.floor(ZY - ZR); y <= Math.ceil(ZY + ZR); y++)
     for (let x = Math.floor(ZX - ZR); x <= Math.ceil(ZX + ZR); x++) {
@@ -806,7 +807,12 @@ function sample() { // color medio de lo que hay dentro del círculo + cuánto l
       tot++; const i = y * GW + x;
       if (AL[i] > 0.05) { n++; a += AL[i]; for (let c = 0; c < 3; c++) s[c] += P[i * 3 + c]; }
     }
-  if (!a) return { color: null, cov: 0 };
+  if (!a) { // círculo vacío: si se acabó el tiempo, se envía lo que haya en el lienzo (con puntos reducidos)
+    if (!wide) return { color: null, cov: 0 };
+    let wa = 0; const ws = [0, 0, 0];
+    for (let i = 0; i < GW * GH; i++) if (AL[i] > 0.05) { wa += AL[i]; for (let c = 0; c < 3; c++) ws[c] += P[i * 3 + c]; }
+    return wa ? { color: ws.map((v) => Math.round(255 * Math.exp(v / wa))), cov: 0.04 } : { color: null, cov: 0 };
+  }
   return { color: s.map((v) => Math.round(255 * Math.exp(v / a))), cov: n / tot };
 }
 function scheduleDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(() => act({ type: 'draft', amounts, ...sample() }), 400); }
@@ -865,16 +871,16 @@ function runTimer() {
     const left = endsAt - (Date.now() + offset);
     $('time-left').textContent = Math.max(0, Math.ceil(left / 1000)) + ' s';
     $('timer-bar').style.width = Math.max(0, (left / (endsAt - startsAt)) * 100) + '%';
-    if (left <= 0) { clearInterval(tick); submit(); }
+    if (left <= 0) { clearInterval(tick); submit(true); }
   }, 100);
 }
 function endLocalTimer() { clearInterval(tick); clearTimeout(draftTimer); playing = false; $('countdown').hidden = true; }
 
-function submit() {
+function submit(auto) {
   if (submitted) return;
-  submitted = true;
+  submitted = true; lastPt = null;
   clearTimeout(draftTimer);
-  act({ type: 'submit', amounts, ...sample() });
+  act({ type: 'submit', amounts, ...sample(auto === true) });
   render();
 }
 $('btn-submit').onclick = submit;
