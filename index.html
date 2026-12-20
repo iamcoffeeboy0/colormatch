@@ -8,16 +8,8 @@
 <style>
 /* Fondo gris neutro: así se juzga el color en un estudio. Los únicos colores vivos son las pinturas. */
 :root {
-  --wall: #c8c9c9;
-  --ink: #232526;
-  --ink-soft: #55595b;
-  --panel: #e6e7e7;
-  --line: #9a9d9e;
-  --go: #232526;
+  --wall: #1b1a1a; --ink: #f2f2f2; --ink-soft: #a9a7a4; --panel: #2a2928; --line: #46443f; --go: #f2f2f2;
   font-family: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --wall: #3a3c3d; --ink: #ececec; --ink-soft: #b4b7b8; --panel: #2c2e2f; --line: #6b6e6f; --go: #ececec; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--wall); color: var(--ink); }
@@ -84,6 +76,18 @@ input { background: var(--panel); border: 2px solid var(--line); border-radius: 
 #dbg-log div { white-space: pre-wrap; overflow-wrap: anywhere; border-bottom: 1px dotted var(--line); padding: 2px 0; user-select: text; -webkit-user-select: text; }
 .l-error { color: #c62828; font-weight: 700; } .l-warn { color: #a15c00; } .l-ok { color: #1b7a34; } .l-debug { color: var(--ink-soft); }
 @media (prefers-color-scheme: dark) { .l-error { color: #ff7b7b; } .l-warn { color: #ffb454; } .l-ok { color: #5ad17a; } }
+
+.duel { background: var(--panel); border-radius: 18px; padding: 10px; gap: 10px; }
+.duel .swatch { height: 70px; min-height: 0; border-radius: 12px; }
+.board { position: relative; border-radius: 22px; overflow: hidden; background: #fff; aspect-ratio: 4/3; touch-action: none; }
+#board { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#zone { position: absolute; left: 50%; top: 80%; width: 22%; aspect-ratio: 1; transform: translate(-50%,-50%); border: 3px dashed #77746c; border-radius: 50%; pointer-events: none; }
+#zone span { position: absolute; top: 108%; left: 50%; transform: translateX(-50%); color: #77746c; font-weight: 800; font-size: .85rem; white-space: nowrap; }
+.paints { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin: 14px 0; }
+.pbtn { position: relative; width: 46px; height: 46px; border-radius: 50%; padding: 0; border: 2px solid rgba(255,255,255,.3); box-shadow: inset -4px -5px 8px rgba(0,0,0,.35), inset 3px 3px 6px rgba(255,255,255,.35); }
+.pbtn b { position: absolute; right: -7px; bottom: -4px; background: #ddd; color: #222; border-radius: 9px; font-size: .7rem; padding: 0 5px; }
+.l-error { color: #ff7b7b; } .l-warn { color: #ffb454; } .l-ok { color: #5ad17a; }
+.who { display: flex; gap: 10px; margin-bottom: 18px; } .who button { flex: 1; } .who button.on { background: var(--go); color: var(--wall); }
 </style>
 </head>
 <body>
@@ -91,10 +95,10 @@ input { background: var(--panel); border: 2px solid var(--line); border-radius: 
   <h1>Colormatch <span class="vs">1 vs 1</span></h1>
 
   <section id="screen-home">
-    <p class="lead">Los dos veis el mismo color. Gana quien lo iguale mejor mezclando pintura.</p>
-    <label class="field">Tu nombre
-      <input id="name" maxlength="16" placeholder="Jugador" autocomplete="nickname">
-    </label>
+    <p class="lead">Los dos veis el mismo color. Gana quien lo iguale mejor mezclando la pintura a mano.</p>
+    <p class="field">¿Quién eres?</p>
+    <input id="name" type="hidden">
+    <div class="who"><button type="button" data-n="Susu">Susu</button><button type="button" data-n="Mike sito">Mike sito</button></div>
     <button id="btn-create" class="primary">Crear sala</button>
     <div class="join">
       <input id="code" maxlength="6" placeholder="Código de sala" autocapitalize="characters" aria-label="Código de sala">
@@ -116,9 +120,11 @@ input { background: var(--panel); border: 2px solid var(--line); border-radius: 
     <div class="timer" aria-hidden="true"><div id="timer-bar"></div></div>
     <div class="duel">
       <figure><div id="sw-target" class="swatch unknown">?</div><figcaption>Objetivo</figcaption></figure>
-      <figure><div id="sw-mine" class="swatch"></div><figcaption>Tu mezcla</figcaption></figure>
+      <figure><div id="sw-mine" class="swatch"></div><figcaption>Tu círculo</figcaption></figure>
     </div>
     <p class="meta"><span id="time-left">45 s</span> &nbsp; Gotas <span id="drops">0</span>/16 &nbsp; <span id="opp-status">Tu rival está mezclando</span></p>
+    <div class="board"><canvas id="board"></canvas><div id="zone"><span>¡Remueve!</span></div></div>
+    <p class="hint">Toca una pintura para soltarla. Arrastra por el lienzo para removerla y lleva la mezcla al círculo.</p>
     <ul id="paints" class="paints"></ul>
     <div class="actions">
       <button id="btn-clear">Vaciar paleta</button>
@@ -137,7 +143,7 @@ input { background: var(--panel); border: 2px solid var(--line); border-radius: 
     <button onclick="document.getElementById('btn-leave').click()">Salir de la sala</button>
   </section>
 </main>
-<section id="dbg"><details open><summary>🛠 Depuración (fase de pruebas)</summary>
+<section id="dbg" hidden><details open><summary>🛠 Depuración (fase de pruebas)</summary>
   <div class="bar"><button id="dbg-copy">Copiar log</button><button id="dbg-clear">Limpiar</button><button id="dbg-test">Probar red (STUN/TURN)</button></div>
   <div id="dbg-log" role="log"></div>
 </details></section>
@@ -146,6 +152,7 @@ input { background: var(--panel); border: 2px solid var(--line); border-radius: 
 /* ===== DEPURACIÓN: debe cargarse ANTES que PeerJS para poder interceptar WebRTC/WebSocket/fetch ===== */
 (() => {
   const t0 = performance.now();
+  if (/[?&]debug\b/.test(location.search)) document.getElementById('dbg').hidden = false; // añade ?debug a la URL para ver el panel
   const lines = [];
   const fmt = (a) => {
     if (a instanceof Error) return a.name + ': ' + a.message + (a.stack ? '\n' + a.stack.split('\n').slice(0, 4).join('\n') : '');
@@ -337,9 +344,13 @@ input { background: var(--panel); border: 2px solid var(--line); border-radius: 
 // Una sola fuente de verdad => la puntuación no depende de lo que diga el navegador.
 
 const PAINTS = [
-  { id: 'red',    name: 'Rojo',     rgb: [205, 32, 44] },
-  { id: 'yellow', name: 'Amarillo', rgb: [248, 208, 32] },
+  { id: 'yellow', name: 'Amarillo', rgb: [250, 224, 20] },
+  { id: 'ochre',  name: 'Ocre',     rgb: [226, 166, 44] },
+  { id: 'red',    name: 'Rojo',     rgb: [218, 40, 28] },
+  { id: 'pink',   name: 'Rosa',     rgb: [222, 30, 140] },
+  { id: 'violet', name: 'Violeta',  rgb: [100, 40, 200] },
   { id: 'blue',   name: 'Azul',     rgb: [28, 62, 176] },
+  { id: 'teal',   name: 'Turquesa', rgb: [24, 190, 160] },
   { id: 'white',  name: 'Blanco',   rgb: [250, 249, 244] },
   { id: 'black',  name: 'Negro',    rgb: [24, 24, 28] },
 ];
@@ -379,6 +390,9 @@ function sanitizeAmounts(raw) {
   }
   return out;
 }
+
+const sanitizeColor = (c) => (Array.isArray(c) && c.length === 3 ? c.map((v) => Math.max(0, Math.min(255, Math.round(Number(v)) || 0))) : null);
+const entry = (m) => ({ amounts: sanitizeAmounts(m.amounts), color: sanitizeColor(m.color), cov: Math.max(0, Math.min(1, Number(m.cov) || 0)) });
 
 function srgbToLab([r, g, b]) {
   const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
@@ -447,7 +461,7 @@ const css = (rgb) => (rgb ? `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]})` : '#fff');
 let isHost = false, peer = null, conn = null, me = 0, roomCode = '', closing = false;
 let offset = 0, startsAt = 0, endsAt = 0, tick = null, draftTimer = null;
 let amounts = {}, submitted = false, playing = false;
-const resetAmounts = () => { amounts = Object.fromEntries(PAINTS.map((p) => [p.id, 0])); };
+const resetAmounts = () => { amounts = Object.fromEntries(PAINTS.map((p) => [p.id, 0])); clearGrid(); };
 resetAmounts();
 
 function toast(text) {
@@ -490,11 +504,11 @@ function hostReceive(slot, m) {
       break;
     }
     case 'draft':
-      if (G.phase === 'playing' && Date.now() >= G.startsAt && !p.submitted) p.draft = sanitizeAmounts(m.amounts);
+      if (G.phase === 'playing' && Date.now() >= G.startsAt && !p.submitted) p.draft = entry(m);
       break;
     case 'submit': {
       if (G.phase !== 'playing' || Date.now() < G.startsAt || p.submitted) return;
-      p.submitted = sanitizeAmounts(m.amounts);
+      p.submitted = entry(m);
       toSlot(1 - slot, { type: 'opponent_submitted' });
       if (G.players.every((x) => x && x.submitted)) endRound();
       break;
@@ -521,9 +535,11 @@ function endRound() {
   clearTimers();
   G.phase = 'result';
   const results = G.players.map((p, slot) => {
-    const am = p.submitted ?? sanitizeAmounts(p.draft);
-    const color = mix(am);
-    return { slot, name: p.name, amounts: am, color, score: score(color, G.target) };
+    const r = p.submitted ?? p.draft ?? {};
+    const am = r.amounts || sanitizeAmounts({});
+    const color = r.color || null;
+    const sc = Math.round(score(color, G.target) * Math.min(1, (r.cov || 0) / 0.6) * 10) / 10; // poca pintura en el círculo = menos puntos
+    return { slot, name: p.name, amounts: am, color, score: sc };
   });
   const [a, b] = results;
   const winner = Math.abs(a.score - b.score) < 0.05 ? null : a.score > b.score ? 0 : 1;
@@ -626,12 +642,15 @@ function joinRoom(code) {
 }
 
 /* =====================  PANTALLAS  ===================== */
-try { $('name').value = localStorage.getItem('cm-name') || ''; } catch {}
+const selectWho = (n) => { if (n) $('name').value = n; document.querySelectorAll('.who button').forEach((b) => b.classList.toggle('on', b.dataset.n === $('name').value)); };
+document.querySelectorAll('.who button').forEach((b) => (b.onclick = () => selectWho(b.dataset.n)));
+try { const sv = localStorage.getItem('cm-name'); selectWho(['Susu', 'Mike sito'].includes(sv) ? sv : ''); } catch {}
 const saveName = () => { try { localStorage.setItem('cm-name', myName()); } catch {} };
 
-$('btn-create').onclick = () => { saveName(); createRoom(); };
+$('btn-create').onclick = () => { if (!myName()) return toast('Elige quién eres: Susu o Mike sito.'); saveName(); createRoom(); };
 $('btn-join').onclick = () => {
   const c = $('code').value.trim().toUpperCase();
+  if (!myName()) return toast('Elige quién eres: Susu o Mike sito.');
   if (c.length < 3) return toast('Escribe el código de la sala.');
   saveName(); joinRoom(c);
 };
@@ -682,39 +701,95 @@ function onLobby(m) {
     : 'Cuando los dos estéis listos empieza la ronda.' + (isHost ? ' Mantén esta pestaña abierta.' : '');
 }
 
+/* ===== Lienzo: rejilla de pintura en espacio logarítmico (mezcla sustractiva). Remover = arrastrar pintura. ===== */
+const GW = 160, GH = 120, ZX = 80, ZY = 96, ZR = 17.6; // ZX/ZY/ZR = círculo de mezcla
+var AL = null, P = null, cv = null, ctx = null, img = null, dirty = false, lastPt = null;
+function clearGrid() { if (!AL) return; AL.fill(0); P.fill(0); dirty = true; }
+function initBoard() {
+  if (AL) return;
+  AL = new Float32Array(GW * GH); P = new Float32Array(GW * GH * 3);
+  cv = $('board'); cv.width = GW; cv.height = GH; ctx = cv.getContext('2d'); img = ctx.createImageData(GW, GH);
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * GW, y: (e.clientY - r.top) / r.height * GH }; };
+  cv.addEventListener('pointerdown', (e) => { if (!playing || submitted) return; cv.setPointerCapture(e.pointerId); lastPt = pos(e); });
+  cv.addEventListener('pointermove', (e) => {
+    if (!lastPt || !playing || submitted) return;
+    const q = pos(e), n = Math.max(1, Math.ceil(Math.hypot(q.x - lastPt.x, q.y - lastPt.y) / 4));
+    for (let k = 1; k <= n; k++) stir(lastPt.x + (q.x - lastPt.x) * (k - 1) / n, lastPt.y + (q.y - lastPt.y) * (k - 1) / n, lastPt.x + (q.x - lastPt.x) * k / n, lastPt.y + (q.y - lastPt.y) * k / n);
+    lastPt = q; dirty = true;
+  });
+  const up = () => { if (lastPt) { lastPt = null; scheduleDraft(); } };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  (function loop() {
+    if (dirty) {
+      const d = img.data;
+      for (let i = 0; i < GW * GH; i++) {
+        const a = AL[i], o = i * 4;
+        if (a < 0.003) { d[o] = d[o + 1] = d[o + 2] = 255; }
+        else for (let c = 0; c < 3; c++) d[o + c] = 255 * (1 - Math.min(a, 1)) + 255 * Math.exp(P[i * 3 + c] / a) * Math.min(a, 1);
+        d[o + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0); dirty = false;
+      $('sw-mine').style.background = css(sample().color);
+    }
+    requestAnimationFrame(loop);
+  })();
+}
+function dropPaint(p) {
+  const lg = p.rgb.map((v) => Math.log(Math.max(v, 1) / 255));
+  const cx = 22 + Math.random() * (GW - 44), cy = 14 + Math.random() * 44, R = 9;
+  for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(GH - 1, Math.ceil(cy + R)); y++)
+    for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(GW - 1, Math.ceil(cx + R)); x++) {
+      if (Math.hypot(x - cx, y - cy) > R) continue;
+      const i = y * GW + x, k = AL[i] < 0.05 ? 1 : 0.7;
+      AL[i] += (1 - AL[i]) * k;
+      for (let c = 0; c < 3; c++) P[i * 3 + c] += (lg[c] - P[i * 3 + c]) * k;
+    }
+}
+function stir(x0, y0, x1, y1) { // la espátula arrastra la pintura en su dirección y la mezcla
+  const dx = x1 - x0, dy = y1 - y0, R = 11;
+  if (!dx && !dy) return;
+  for (let y = Math.max(0, Math.floor(y1 - R)); y <= Math.min(GH - 1, Math.ceil(y1 + R)); y++)
+    for (let x = Math.max(0, Math.floor(x1 - R)); x <= Math.min(GW - 1, Math.ceil(x1 + R)); x++) {
+      const d = Math.hypot(x - x1, y - y1); if (d > R) continue;
+      const sx = Math.min(GW - 1, Math.max(0, Math.round(x - dx * 1.5))), sy = Math.min(GH - 1, Math.max(0, Math.round(y - dy * 1.5)));
+      const i = y * GW + x, j = sy * GW + sx, t = 0.5 * (1 - d / R * 0.5);
+      AL[i] += (AL[j] - AL[i]) * t;
+      for (let c = 0; c < 3; c++) P[i * 3 + c] += (P[j * 3 + c] - P[i * 3 + c]) * t;
+    }
+}
+function sample() { // color medio de lo que hay dentro del círculo + cuánto lo cubre la pintura
+  let a = 0, n = 0, tot = 0; const s = [0, 0, 0];
+  for (let y = Math.floor(ZY - ZR); y <= Math.ceil(ZY + ZR); y++)
+    for (let x = Math.floor(ZX - ZR); x <= Math.ceil(ZX + ZR); x++) {
+      if (Math.hypot(x - ZX, y - ZY) > ZR || y < 0 || y >= GH) continue;
+      tot++; const i = y * GW + x;
+      if (AL[i] > 0.05) { n++; a += AL[i]; for (let c = 0; c < 3; c++) s[c] += P[i * 3 + c]; }
+    }
+  if (!a) return { color: null, cov: 0 };
+  return { color: s.map((v) => Math.round(255 * Math.exp(v / a))), cov: n / tot };
+}
+function scheduleDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(() => act({ type: 'draft', amounts, ...sample() }), 400); }
+
 function buildPaints() {
-  const ul = $('paints');
-  ul.replaceChildren();
+  initBoard();
+  const ul = $('paints'); ul.replaceChildren();
   for (const p of PAINTS) {
-    const li = document.createElement('li'); li.className = 'paint';
-    const dab = document.createElement('div'); dab.className = 'dab'; dab.id = 'dab-' + p.id;
-    dab.style.background = css(p.rgb);
-    dab.style.color = (p.rgb[0] * 0.3 + p.rgb[1] * 0.6 + p.rgb[2] * 0.1) > 140 ? '#232526' : '#fff';
-    const name = document.createElement('span'); name.className = 'name'; name.textContent = p.name;
-    const step = document.createElement('div'); step.className = 'step';
-    const minus = document.createElement('button'); minus.textContent = '−'; minus.setAttribute('aria-label', 'Quitar ' + p.name);
-    const plus = document.createElement('button'); plus.textContent = '+'; plus.setAttribute('aria-label', 'Añadir ' + p.name);
-    minus.onclick = () => change(p.id, -1);
-    plus.onclick = () => change(p.id, +1);
-    step.append(minus, plus);
-    li.append(dab, name, step); ul.append(li);
+    const li = document.createElement('li');
+    const b = document.createElement('button'); b.className = 'pbtn'; b.style.background = css(p.rgb); b.setAttribute('aria-label', 'Añadir ' + p.name); b.title = p.name;
+    const n = document.createElement('b'); n.id = 'dab-' + p.id; n.hidden = true; b.append(n);
+    b.onclick = () => addDrop(p);
+    li.append(b); ul.append(li);
   }
 }
 const drops = () => PAINTS.reduce((s, p) => s + amounts[p.id], 0);
-
-function change(id, d) {
+function addDrop(p) {
   if (!playing || submitted) return;
-  if (d > 0 && drops() >= MAX_DROPS) return toast(`Máximo ${MAX_DROPS} gotas.`);
-  amounts[id] = Math.max(0, amounts[id] + d);
-  render();
-  clearTimeout(draftTimer);
-  draftTimer = setTimeout(() => act({ type: 'draft', amounts }), 250);
+  if (drops() >= MAX_DROPS) return toast(`Máximo ${MAX_DROPS} gotas.`);
+  amounts[p.id]++; dropPaint(p); dirty = true; render(); scheduleDraft();
 }
-
 function render() {
-  $('sw-mine').style.background = css(mix(amounts));
   $('drops').textContent = drops();
-  for (const p of PAINTS) $('dab-' + p.id).textContent = amounts[p.id] || '';
+  for (const p of PAINTS) { const n = $('dab-' + p.id); if (n) { n.textContent = '×' + amounts[p.id]; n.hidden = !amounts[p.id]; } }
   const lock = !playing || submitted;
   document.querySelectorAll('#paints button, #btn-clear, #btn-submit').forEach((b) => (b.disabled = lock));
 }
@@ -758,11 +833,11 @@ function submit() {
   if (submitted) return;
   submitted = true;
   clearTimeout(draftTimer);
-  act({ type: 'submit', amounts });
+  act({ type: 'submit', amounts, ...sample() });
   render();
 }
 $('btn-submit').onclick = submit;
-$('btn-clear').onclick = () => { resetAmounts(); render(); act({ type: 'draft', amounts }); };
+$('btn-clear').onclick = () => { resetAmounts(); render(); scheduleDraft(); };
 
 function onResult(m) {
   endLocalTimer();
