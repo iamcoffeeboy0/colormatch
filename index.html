@@ -684,7 +684,7 @@ function joinRoom(code, auto) {
   if (typeof Peer === 'undefined') return fail('No se pudo cargar la librería de conexión. Comprueba tu internet.');
   isHost = false; roomCode = code;
   $('btn-create').disabled = true; $('btn-join').disabled = true; $('btn-play').disabled = true;
-  const t = setTimeout(() => { dbg('error', 'TIMEOUT 30 s sin abrir el canal de datos (mira arriba los estados ICE / errores)'); fail('No se pudo conectar. Comprueba el código, que tu pareja tenga la sala abierta, o prueba con otra red (wifi).'); }, 30000);
+  const t = setTimeout(() => { dbg('error', 'TIMEOUT 30 s sin abrir el canal de datos (mira arriba los estados ICE / errores)'); fail('No se pudo conectar con tu pareja. Comprueba que tenga la app abierta y pulse Jugar. Si sigue igual, la red está bloqueando la conexión: abre la página con ?debug al final para ver el motivo.'); }, 30000);
   peer = new Peer(undefined, PEER_OPTS);
   dbgPeer(peer, 'invitado'); dbg('info', 'Uniéndose a la sala', code);
   peer.on('open', () => {
