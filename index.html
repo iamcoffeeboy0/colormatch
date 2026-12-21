@@ -184,6 +184,11 @@ h1 { margin-bottom: 10px; }
 }
 #target-name { font-size: 1.25rem; line-height: 1.2; }
 #screen-play .duel figcaption span { font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 800; }
+#zone { display: none; }
+.mixbar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(260px, 62%); height: 8px; border-radius: 5px; background: rgba(0,0,0,.10); overflow: hidden; pointer-events: none; }
+.mixbar i { display: block; height: 100%; width: 0; border-radius: 5px; transition: width .15s; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.mixbar.ok { box-shadow: 0 0 0 2px #5ad17a; }
+#btn-submit.dim { opacity: .55; }
 </style>
 </head>
 <body>
@@ -228,8 +233,8 @@ h1 { margin-bottom: 10px; }
         <path d="M20 2 C31 18 33 34 24 50 L16 50 C7 34 9 18 20 2Z" fill="url(#gm)"/>
         <path d="M20 4 C28 16 29 26 20 31 C11 26 12 16 20 4Z" style="fill:var(--tip,transparent)" opacity=".95"/>
         <rect x="17" y="48" width="6" height="14" fill="url(#gm)"/>
-        <rect x="14" y="60" width="12" height="66" rx="6" fill="url(#gw)"/></svg><div id="zone"><i id="ring"></i><span>¡Remueve!</span></div></div>
-    <p class="hint">Toca una pintura para soltarla. Arrastra por el lienzo para removerla y lleva la mezcla al círculo. Enviar antes da hasta un +5 % ⚡.</p>
+        <rect x="14" y="60" width="12" height="66" rx="6" fill="url(#gw)"/></svg><div class="mixbar"><i id="mixfill"></i></div><div id="zone"><i id="ring"></i><span>¡Remueve!</span></div></div>
+    <p class="hint">Toca las pinturas para soltarlas y remuévelas por todo el lienzo hasta que la barra se llene. Entonces envía: enviar antes da hasta un +5 % ⚡.</p>
     <ul id="paints" class="paints"></ul>
     <div class="actions">
       <button id="btn-undo">Deshacer</button>
@@ -500,7 +505,7 @@ function sanitizeAmounts(raw) {
 }
 
 const sanitizeColor = (c) => (Array.isArray(c) && c.length === 3 ? c.map((v) => Math.max(0, Math.min(255, Math.round(Number(v)) || 0))) : null);
-const entry = (m) => ({ amounts: sanitizeAmounts(m.amounts), color: sanitizeColor(m.color), cov: Math.max(0, Math.min(1, Number(m.cov) || 0)) });
+const entry = (m) => ({ amounts: sanitizeAmounts(m.amounts), mixq: Math.max(0, Math.min(1, Number(m.mixq) || 0)) }); // el color lo calcula el anfitrión a partir de las gotas
 
 function srgbToLab([r, g, b]) {
   const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
@@ -701,8 +706,9 @@ function endRound() {
   const results = G.players.map((p, slot) => {
     const r = p.submitted ?? p.draft ?? {};
     const am = r.amounts || sanitizeAmounts({});
-    const color = r.color || null;
-    const sc = Math.round(score(color, G.target) * Math.min(1, (r.cov || 0) / 0.12) * 10) / 10; // basta con cubrir un 12 % del círculo; menos que eso resta puntos
+    const color = mix(am);
+    const q = Math.min(1, (r.mixq || 0) / 0.9); // cuánto está mezclada la pintura (≥ 90 % = mezcla completa)
+    const sc = Math.round(score(color, G.target) * (0.5 + 0.5 * q) * 10) / 10; // sin mezclar del todo (p. ej. se acabó el tiempo) pierdes hasta la mitad
     const rem = p.submitted && p.at ? Math.max(0, Math.min(1, (G.endsAt - p.at) / (ROUND_SECONDS * 1000))) : 0; // fracción de tiempo que sobraba
     const bonus = Math.round(sc * 0.05 * rem * 10) / 10; // hasta +5 % de tu puntuación por enviar pronto
     return { slot, name: p.name, amounts: am, color, score: Math.min(100, Math.round((sc + bonus) * 10) / 10), bonus };
@@ -900,14 +906,14 @@ function initBoard() {
     if (needSnap) { pushHist(null); needSnap = false; }
     for (let k = 1; k <= n; k++) stir(lastPt.x + (q.x - lastPt.x) * (k - 1) / n, lastPt.y + (q.y - lastPt.y) * (k - 1) / n, lastPt.x + (q.x - lastPt.x) * k / n, lastPt.y + (q.y - lastPt.y) * k / n);
     lastPt = q; dirty = true; moveSpat(q);
-    if (Date.now() - lastDraft > 800) { lastDraft = Date.now(); act({ type: 'draft', amounts, ...sample() }); } // borrador periódico por si se corta la conexión
+    if (Date.now() - lastDraft > 800) { lastDraft = Date.now(); act({ type: 'draft', amounts, mixq: getMixq(true) }); } // borrador periódico por si se corta la conexión
   });
   const up = () => { if (lastPt) { lastPt = null; scheduleDraft(); } };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   (function loop() {
     if (dirty) {
       shade();
-      ctx.putImageData(img, 0, 0); dirty = false;
+      ctx.putImageData(img, 0, 0); dirty = false; updateMixBar();
     }
     requestAnimationFrame(loop);
   })();
@@ -946,7 +952,7 @@ function undo() { // deshace la última gota o la última pasada de espátula
 }
 function dropPaint(p) {
   const lg = p.rgb.map((v) => Math.log(Math.max(v, 1) / 255));
-  const cx = 22 + Math.random() * (GW - 44), cy = 14 + Math.random() * 44, R = 10;
+  const [cx, cy] = pickSpot(), R = 10;
   for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(GH - 1, Math.ceil(cy + R)); y++)
     for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(GW - 1, Math.ceil(cx + R)); x++) {
       const d = Math.hypot(x - cx, y - cy); if (d > R) continue;
@@ -992,9 +998,43 @@ function stir(x0, y0, x1, y1) { // la espátula arrastra la pintura (sin diluirl
       if (i >= GW && VIS[i - GW] !== VIS_STAMP && AL[i - GW] > 0.05) { VIS[i - GW] = VIS_STAMP; Q[tail++] = i - GW; }
       if (i < GW * (GH - 1) && VIS[i + GW] !== VIS_STAMP && AL[i + GW] > 0.05) { VIS[i + GW] = VIS_STAMP; Q[tail++] = i + GW; }
     }
-    const g = [tp[0] / ta, tp[1] / ta, tp[2] / ta];
+    let tot = 0; for (let i = 0; i < GW * GH; i++) if (AL[i] > 0.05) tot++;
+    const rm = mix(amounts), ratio = Math.min(1, tail / Math.max(1, tot)); // 1 = toda la pintura está junta
+    const g = [0, 1, 2].map((c) => { const own = tp[c] / ta; return rm ? own + (Math.log(Math.max(rm[c], 1) / 255) - own) * ratio : own; });
     for (let k = 0; k < tail; k++) { const i = Q[k]; for (let c = 0; c < 3; c++) P[i * 3 + c] += (g[c] * AL[i] - P[i * 3 + c]) * 0.06; }
   }
+}
+function pickSpot() { // hueco libre cerca del centro y pegado a la pintura que ya hay
+  let best = [GW / 2, 44], bs = 1e9;
+  const at = (x, y) => { const xi = x | 0, yi = y | 0; return xi >= 0 && yi >= 0 && xi < GW && yi < GH ? Math.min(1, AL[yi * GW + xi]) : 1; };
+  for (let k = 0; k < 60; k++) {
+    const cx = 26 + Math.random() * (GW - 52), cy = 18 + Math.random() * 66;
+    let inner = 0, ring = 0;
+    for (let y = -9; y <= 9; y += 3) for (let x = -9; x <= 9; x += 3) if (x * x + y * y <= 81) inner += at(cx + x, cy + y);
+    for (let a = 0; a < 8; a++) ring += at(cx + Math.cos(a * Math.PI / 4) * 15, cy + Math.sin(a * Math.PI / 4) * 15);
+    const sc = (inner > 0.4 ? 6 + inner : 0) - Math.min(ring, 3) * 0.7 + Math.abs(cx - GW / 2) * 0.03 + Math.abs(cy - 46) * 0.05 + Math.random() * 0.4;
+    if (sc < bs) { bs = sc; best = [cx, cy]; }
+  }
+  return best;
+}
+var mixqV = 0;
+function getMixq() { // fracción de la pintura cuyo color ya es el de la mezcla final (la receta)
+  const m = mix(amounts);
+  if (!m || !AL) return (mixqV = 0);
+  const t = m.map((v) => v / 255); let all = 0, ok = 0;
+  for (let i = 0; i < GW * GH; i++) {
+    const a = AL[i]; if (a < 0.05) continue; all += a;
+    if (Math.abs(Math.exp(P[i * 3] / a) - t[0]) < 0.08 && Math.abs(Math.exp(P[i * 3 + 1] / a) - t[1]) < 0.08 && Math.abs(Math.exp(P[i * 3 + 2] / a) - t[2]) < 0.08) ok += a;
+  }
+  return (mixqV = all ? ok / all : 0);
+}
+function updateMixBar() {
+  const f = $('mixfill'); if (!f) return;
+  const q = Math.min(1, getMixq() / 0.9), m = mix(amounts);
+  f.style.width = (q * 100).toFixed(0) + '%';
+  f.style.background = m ? `rgb(${m[0]},${m[1]},${m[2]})` : '#bbb';
+  f.parentNode.classList.toggle('ok', q >= 1);
+  const sb = $('btn-submit'); if (sb) sb.classList.toggle('dim', q < 1);
 }
 function sample(wide) { // color medio de lo que hay dentro del círculo + cuánto lo cubre la pintura
   let a = 0, n = 0, tot = 0; const s = [0, 0, 0];
@@ -1012,7 +1052,7 @@ function sample(wide) { // color medio de lo que hay dentro del círculo + cuán
   }
   return { color: s.map((v) => Math.round(255 * Math.exp(v / a))), cov: n / tot };
 }
-function scheduleDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(() => act({ type: 'draft', amounts, ...sample() }), 400); }
+function scheduleDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(() => act({ type: 'draft', amounts, mixq: getMixq(true) }), 400); }
 
 function buildPaints() {
   initBoard();
@@ -1077,14 +1117,13 @@ function endLocalTimer() { clearInterval(tick); clearTimeout(draftTimer); playin
 
 function submit(auto) {
   if (submitted) return;
-  if (auto !== true) { // envío manual: avisar antes si el círculo está vacío o casi vacío (enviar no se puede deshacer)
-    const smp = sample();
-    if (!smp.color) return toast('No hay pintura en el círculo. Llévala allí con la espátula antes de enviar.');
-    if (smp.cov < 0.12 && !submit.warned) { submit.warned = true; return toast('Hay muy poca pintura en el círculo y perderás puntos. Pulsa otra vez para enviar igualmente.'); }
+  if (auto !== true) { // envío manual: solo con la pintura bien mezclada (enviar no se puede deshacer)
+    if (PAINTS.filter((p) => amounts[p.id] > 0).length < 2) return toast('Mezcla al menos 2 colores.');
+    if (getMixq(true) < 0.9) return toast('Todavía no está bien mezclado: sigue removiendo hasta que la barra se llene.');
   }
   submitted = true; lastPt = null;
   clearTimeout(draftTimer);
-  act({ type: 'submit', amounts, ...sample(auto === true) });
+  act({ type: 'submit', amounts, mixq: getMixq(true) });
   if (auto === true) { tone(180, 0.4, 0.08, 'square'); buzz(200); }
   render();
 }
@@ -1142,5 +1181,7 @@ if (fromUrl) $('code').value = fromUrl.toUpperCase();
 show('home');
 { const a = getActive(); if (a && ['Susu', 'Mike Sito'].includes(a.name)) { selectWho(a.name); toast('Volviendo a la partida…'); setTimeout(() => $('btn-play').click(), 600); } }
 </script>
+<script src="practica.js"></script>
+<script src="sw.js"></script>
 </body>
 </html>
