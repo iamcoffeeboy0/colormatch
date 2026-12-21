@@ -1,10 +1,10 @@
 // Guarda la app para abrirla sin conexión. Primero intenta la red, así las actualizaciones llegan solas.
-const CACHE = 'colormatch-v1';
+const CACHE = 'colormatch-v2';
 const HOSTS = [location.host, 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 self.addEventListener('install', (e) => e.waitUntil((async () => {
   const c = await caches.open(CACHE);
   const open = await self.clients.matchAll({ includeUncontrolled: true, type: 'window' });
-  const urls = [...open.map((w) => w.url), 'practica.js', 'manifest.json', 'icon-192.png', 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'];
+  const urls = [...open.map((w) => w.url), 'practica.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'];
   await Promise.allSettled(urls.map((u) => c.add(u)));
   await self.skipWaiting();
 })()));

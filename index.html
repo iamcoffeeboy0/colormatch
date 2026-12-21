@@ -262,10 +262,16 @@ h1 { margin-bottom: 10px; }
 <button id="mute" type="button" aria-label="Silenciar sonido">🔊</button>
 <div id="toast" role="status" hidden></div>
 <script>
-/* ===== DEPURACIÓN: debe cargarse ANTES que PeerJS para poder interceptar WebRTC/WebSocket/fetch ===== */
+/* ===== DEPURACIÓN: se activa solo con ?debug; sin él no se tocan console/red/WebRTC ===== */
 (() => {
+  // El juego llama a estas funciones aunque el panel esté apagado: versiones no-op.
+  window.dbg = () => {};
+  window.dbgConn = () => {};
+  window.dbgPeer = () => {};
+  if (!/[?&]debug\b/.test(location.search)) return;
+
   const t0 = performance.now();
-  if (/[?&]debug\b/.test(location.search)) document.getElementById('dbg').hidden = false; // añade ?debug a la URL para ver el panel
+  document.getElementById('dbg').hidden = false; // añade ?debug a la URL para ver el panel
   const lines = [];
   const fmt = (a) => {
     if (a instanceof Error) return a.name + ': ' + a.message + (a.stack ? '\n' + a.stack.split('\n').slice(0, 4).join('\n') : '');
@@ -1181,7 +1187,7 @@ if (fromUrl) $('code').value = fromUrl.toUpperCase();
 show('home');
 { const a = getActive(); if (a && ['Susu', 'Mike Sito'].includes(a.name)) { selectWho(a.name); toast('Volviendo a la partida…'); setTimeout(() => $('btn-play').click(), 600); } }
 </script>
+<script src="mezcla.js"></script>
 <script src="practica.js"></script>
-<script src="sw.js"></script>
 </body>
 </html>
